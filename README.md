@@ -86,17 +86,6 @@ Paper-reported ablations and profiling statistics with one-layer heads and DLA-3
 
 Q-Attention costs about 0.2M parameters more than Conv and stays close to it in speed, while self-attention slows down sharply. The Conv baseline ships with the code: set `USE_QATTN=0` when training and tracking.
 
-### 📦 Checkpoints
-
-Checkpoints for all four benchmarks are on [Google Drive](https://drive.google.com/drive/folders/1Pmd2Y_tkax5D5gQQpRpCh0YTwBl27qiD). Each one runs with the default `scripts/test.sh` settings; see the [checkpoint guide](docs/MODELS.md) for filenames and commands.
-
-| Dataset | Download |
-|---|---|
-| BEE24 | [Google Drive](https://drive.google.com/file/d/1JoFAW258G3SiDVU27-f2W3zKdSonm916/view?usp=drive_link) |
-| MOT17 | [Google Drive](https://drive.google.com/file/d/1BkWeOFmDDr5b6sP5bY_k2elt8OSqb1LH/view?usp=drive_link) |
-| SportsMOT | [Google Drive](https://drive.google.com/file/d/1I6cLWAVBhptTKjjuuGDeR_OvFdrCZt8E/view?usp=drive_link) |
-| MOT20 | [Google Drive](https://drive.google.com/file/d/1HufLPtgFWm9_QShCzFtSZ0LukkQReSxY/view?usp=drive_link) |
-
 ## 🚀 Quick start
 
 Install once, then run the commands for your dataset below from the repository root.

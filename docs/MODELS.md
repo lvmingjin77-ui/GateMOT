@@ -42,7 +42,7 @@ export TRACKERS_FOLDER=results/sportsmot_test
 SPLIT=test bash scripts/test.sh "$DATASET" --output_dir "$TRACKERS_FOLDER"
 ```
 
-For official validation, set `SPLIT=val` and choose a fresh output directory. The official test-server output of this model is in [SportsMOTEvaluationOutput](../SportsMOTEvaluationOutput/scoring_result/scores.txt).
+For official validation, set `SPLIT=val` and choose a fresh output directory.
 
 ### MOT20
 

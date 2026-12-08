@@ -70,8 +70,6 @@ Test-set results reported in the paper. MOT17 and MOT20 use private detections.
 | 🚶 MOT17 | DLA-34 | **63.3** | 63.5 | 78.0 | 77.9 |
 | 👥 MOT20 | DLA-34 | **62.8** | 64.1 | 77.6 | 77.3 |
 
-The official SportsMOT test evaluation output is included: [scores](SportsMOTEvaluationOutput/scoring_result/scores.txt) and [tracks](SportsMOTEvaluationOutput/SportsMOTResults).
-
 On BEE24-test, GateMOT has the best HOTA, IDF1, and fewest ID switches (1,058) among the methods compared in the paper.
 
 ### ⚖️ Swap the head, keep everything else

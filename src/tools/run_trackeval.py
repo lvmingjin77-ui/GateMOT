@@ -33,6 +33,10 @@ def main():
         TRACKER_SUB_FOLDER='', SPLIT_TO_EVAL='train', SKIP_SPLIT_FOL=True,
         SEQMAP_FILE=str(bundle/'seqmap.txt'), DO_PREPROC=args.preproc=='True',
         GT_LOC_FORMAT='{gt_folder}/{seq}/gt/gt.txt')
+    # MOT20 also ignores detections matched to non_mot_vehicle (class 6).
+    subset = json.loads((bundle / 'subset.json').read_text())
+    if subset['dataset'] in ('mot17', 'mot20'):
+        dataset_config['BENCHMARK'] = subset['dataset'].upper()
     provenance = dict(evaluator_config=evaluator_config, dataset_config=dataset_config,
         source_sha256={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest()
                        for p in (root/'trackeval').rglob('*.py')})

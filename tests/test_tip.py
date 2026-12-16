@@ -42,6 +42,38 @@ def config(script, dataset, *extra):
 
 
 class TipTests(unittest.TestCase):
+    def test_trackeval_mot20_distractor(self):
+        # Class 6 is a distractor only under the MOT20 evaluation protocol.
+        trackeval = Path(os.environ.get('TRACK_EVAL', ROOT / 'third_party/TrackEval'))
+        if not (trackeval / 'trackeval/__init__.py').is_file():
+            self.skipTest('Install TrackEval or set TRACK_EVAL to run this test')
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for dataset, name, expected_fp in [('mot17', 'MOT17-02-FRCNN', 1),
+                                                ('mot20', 'MOT20-01', 0)]:
+                with self.subTest(dataset=dataset):
+                    data = root / dataset
+                    seq = data / 'train' / name
+                    (seq / 'img1').mkdir(parents=True)
+                    (seq / 'gt').mkdir()
+                    cv2.imwrite(str(seq / 'img1/000001.jpg'), np.zeros((64, 96, 3), np.uint8))
+                    (seq / 'gt/gt.txt').write_text('1,1,10,10,12,24,1,1,1\n1,2,50,10,14,26,1,6,1\n')
+                    convert(dataset, data, ['train'])
+                    tracks = data / 'tracks'
+                    tracks.mkdir()
+                    (tracks / (name + '.txt')).write_text(
+                        '1,1,10,10,12,24,1,-1,-1,-1\n1,2,50,10,14,26,1,-1,-1,-1\n')
+                    env = dict(os.environ, DATASET=dataset, DATA_ROOT=str(data), SPLIT='train',
+                               TRACKERS_FOLDER=str(tracks), EVAL_DIR=str(data / 'eval'),
+                               TRACK_EVAL=str(trackeval.resolve()))
+                    subprocess.run(['bash', 'scripts/eval_hota.sh'], cwd=ROOT, env=env,
+                                   check=True, stdout=subprocess.DEVNULL)
+                    summary = data / 'eval/trackers/pedestrian_summary.txt'
+                    fields, values = summary.read_text().splitlines()
+                    scores = dict(zip(fields.split(), values.split()))
+                    self.assertEqual(int(scores['CLR_TP']), 1)
+                    self.assertEqual(int(scores['CLR_FP']), expected_fp)
+
     def test_dataset_launchers(self):
         names = {'bee24': 'bee', 'mot17': 'mot17', 'mot20': 'mot20',
                  'dancetrack': 'dance', 'sportsmot': 'sports'}

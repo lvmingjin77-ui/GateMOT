@@ -1,85 +1,59 @@
-<h1 align="center">GateMOT</h1>
-<p align="center"><strong>Q-Gated Attention for Dense Multi-Object Tracking</strong></p>
+<div align="center">
+
+# GateMOT: Q-Gated Attention <br>for Dense Multi-Object Tracking
+
+Mingjin Lv<sup>1</sup>, Zelin Liu<sup>1</sup>, Feifei Shao<sup>2</sup>, Yi-Ping Phoebe Chen<sup>3</sup>, Junqing Yu<sup>1</sup>, Wei Yang<sup>1</sup>, Zikai Song<sup>1,✉</sup>
+
+<sup>1</sup>Huazhong University of Science and Technology &nbsp; <sup>2</sup>Zhejiang University &nbsp; <sup>3</sup>La Trobe University
+
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2f80ed?style=flat-square" alt="License"></a>
+<img src="https://img.shields.io/badge/PyTorch-2.4-ee4c2c?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch">
+<img src="https://img.shields.io/badge/Python-3.8-3776ab?style=flat-square&logo=python&logoColor=white" alt="Python 3.8">
+
+<a href="#tldr">TL;DR</a> ·
+<a href="#results">Results</a> ·
+<a href="#quick-start">Quick start</a> ·
+<a href="#datasets">Run by dataset</a> ·
+<a href="#faq">FAQ</a> ·
+<a href="#documentation">Docs</a>
+
+</div>
+
+---
+
+<a id="tldr"></a>
+
+## 💡 TL;DR
+
+> 🐝 *Hundreds of tiny, look-alike bees in one frame. Which cues should each head look at?*
+
+In full self-attention, each query asks **“Who looks like me?”** At 608 × 1088 and stride 4, answering that question takes 1.71 billion pairwise scores per attention map. In GateMOT, each query asks **“What should I let through?”**
+
+**Q-Gated Attention (Q-Attention)** turns the query into a gate on key features. Detection, motion estimation and re-identification each learn their own gate on a shared feature map. Nearby locations can share a motion cue while keeping their own appearance details through an ungated value path.
 
 <p align="center">
-  Mingjin Lv<sup>1</sup>, Zelin Liu<sup>1</sup>, Feifei Shao<sup>2</sup>, Yi-Ping Phoebe Chen<sup>3</sup>, Junqing Yu<sup>1</sup>, Wei Yang<sup>1</sup>, Zikai Song<sup>1,✉</sup><br>
-  <sup>1</sup>Huazhong University of Science and Technology &nbsp; <sup>2</sup>Zhejiang University &nbsp; <sup>3</sup>La Trobe University
+  <img src="assets/attention-comparison.png" width="900" alt="Q-Attention gates keys locally and fuses them with center values. Self-attention scores every query–key pair.">
 </p>
 
-<p align="center">
-  <a href="#results">Results</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#training-and-evaluation">Training and evaluation</a> ·
-  <a href="LICENSE">MIT License</a>
-</p>
-
-> 🐝 **If only bees wore jersey numbers.**
-
-GateMOT tracks objects online in crowded, high-resolution video. In a hive, the detector asks *“Where are the bees?”* The motion head asks *“Where were they a frame ago?”* And the re-identification head gets the tricky one. *“Which bee is which?”*
-
-All three work on the same dense feature map. At stride 4, a 608 × 1088 frame gives us **41,344 locations**. Full self-attention would score **1.71 billion query–key pairs** per attention map. **Q-Gated Attention** lets each head choose what to keep at each location, then share those cues with its neighbors. With channel width fixed, the cost grows linearly with the number of locations.
-
-<p align="center">
-  <img src="assets/attention-comparison.png" width="760" alt="Q-Attention gates keys locally and fuses them with center values. Self-attention scores every query–key pair.">
-</p>
-
-On **MOT17-val**, swapping self-attention for Q-Gated Attention gives **2.89× the throughput** and **+1.4 HOTA points** with the same DLA-34 encoder.
-
-## Results
-
-### Five test sets, from hives to dance floors
-
-Our latest manuscript reports the following test results. We trained one model per dataset using only its training split. On MOT17 and MOT20, GateMOT uses its own detections (the private detection protocol).
-
-| Dataset | Encoder | HOTA ↑ | MOTA ↑ | IDF1 ↑ | AssA ↑ | DetA ↑ | IDs ↓ |
-|:---|:---|---:|---:|---:|---:|---:|---:|
-| 🐝 BEE24 | DLA-34 | **48.4** | 67.8 | 64.5 | 44.7 | — | 1,058 |
-| 🚶 MOT17 | DLA-34 | **66.8** | 80.8 | 82.7 | 68.4 | 65.6 | — |
-| 👥 MOT20 | DLA-34 | **66.7** | 77.8 | 82.7 | 69.3 | 64.4 | — |
-| 🏀 SportsMOT | DLA-60 | **87.0** | 98.1 | 94.4 | 84.0 | 90.2 | — |
-| 💃 DanceTrack | DLA-34 | **69.7** | 91.8 | 74.4 | 59.1 | 82.2 | — |
-
-The `IDs` column counts identity switches. A dash marks a metric we did not report for that dataset.
-
-### What changes when we swap the head?
-
-For this **MOT17 validation** experiment, we trained on the first half of each training sequence and scored the second half. All runs used DLA-34, one block per prediction head and 608 × 1088 inputs. FPS covers the entire network, including the encoder. We measured it on a server with two NVIDIA V100 GPUs.
-
-| Prediction head | MOT17-val HOTA ↑ | FPS ↑ |
-|:---|---:|---:|
-| Convolution | 60.2 | **14.8** |
-| Self-attention | 63.0 | 4.6 |
-| Deformable attention | 63.8 | 11.8 |
-| Linear attention | 63.5 | 12.5 |
-| **Q-Gated Attention** | **64.4** | 13.3 |
-
-Compared with convolution, Q-Gated Attention gains **4.2 HOTA points** at a cost of **1.5 FPS**.
-
-## How it works
-
-**Gate once, reuse locally.** Each head learns its own query, key and value projections. A sigmoid gate scales each key once per location and channel. Overlapping 3 × 3 windows reuse those gated keys during max pooling.
-
-**Keep the center feature.** Two nearby windows can pick the same maximum. Each center still has its own ungated value, so the head can tell the locations apart even when they share a local cue.
-
-<p align="center">
-  <img src="assets/q-attention.png" width="740" alt="The query passes through a sigmoid and gates the key before max pooling. The value bypasses both operations and joins the pooled key before convolution and batch normalization.">
-</p>
+| Idea | What it does |
+|:---|:---|
+| 🎯 **Task-specific gates** | Each prediction head selects cues independently at every location and channel. |
+| 🧵 **Center details** | Even when two windows pick the same maximum, each center keeps its own value. |
+| 🗺️ **Linear cost** | Overlapping windows reuse gated keys. At fixed channel width, the cost grows linearly with the number of locations. |
 
 <details>
-<summary><strong>🔬 Follow one feature map through the code</strong></summary>
+<summary><b>🔬 A closer look at Q-Attention</b></summary>
 
-The [QAttention block](src/lib/model/networks/base_model.py#L15-L54) uses four 1 × 1 convolutions. Here’s the forward pass with the gate and fusion steps together.
+<p align="center">
+  <img src="assets/q-attention.png" width="800" alt="A sigmoid gate scales each key before max pooling. The value bypasses both operations and joins the pooled key before fusion.">
+</p>
 
-```python
-def forward(self, x):
-    value = self.conv1(x)
-    key = self.conv2(x)
-    query = self.conv3(x)
-    pooled = self.pool(key * self.prob(query))
-    fused = torch.cat([value, pooled], dim=1)
-    return self.bn4(self.conv4(fused))
+```text
+V = Wv(X)      K = Wk(X)      G = sigmoid(Wq(X))
+Y = BN( Conv1x1( concat( V, MaxPool3x3(G ⊙ K) ) ) )
 ```
+
+The gate acts before pooling, so it can change which location wins in a 3 × 3 neighborhood. The value bypasses both operations. See the [PyTorch block](src/lib/model/networks/base_model.py#L15-L54) and [implementation notes](docs/IMPLEMENTATION.md#q-attention).
 
 </details>
 
@@ -94,7 +68,41 @@ The [tracker](src/lib/tracker_zoo/dctrack.py#L111) projects each detection back 
 
 </details>
 
-## Quick start
+<a id="results"></a>
+
+## 📊 Results
+
+### From hives to dance floors
+
+Our latest manuscript reports the following test results. We trained one model per dataset using only its training split. On MOT17 and MOT20, GateMOT uses its own detections (the private detection protocol).
+
+| Dataset | Encoder | HOTA ↑ | MOTA ↑ | IDF1 ↑ | AssA ↑ | DetA ↑ | IDs ↓ |
+|:---|:---|---:|---:|---:|---:|---:|---:|
+| 🐝 BEE24 | DLA-34 | **48.4** | 67.8 | 64.5 | 44.7 | — | 1,058 |
+| 🚶 MOT17 | DLA-34 | **66.8** | 80.8 | 82.7 | 68.4 | 65.6 | — |
+| 👥 MOT20 | DLA-34 | **66.7** | 77.8 | 82.7 | 69.3 | 64.4 | — |
+| 🏀 SportsMOT | DLA-60 | **87.0** | 98.1 | 94.4 | 84.0 | 90.2 | — |
+| 💃 DanceTrack | DLA-34 | **69.7** | 91.8 | 74.4 | 59.1 | 82.2 | — |
+
+The `IDs` column counts identity switches. A dash marks a metric we did not report for that dataset.
+
+### ⚖️ Swap the head, keep the encoder
+
+For this **MOT17 validation** experiment, we trained on the first half of each training sequence and scored the second half. All runs used DLA-34, one block per prediction head and 608 × 1088 inputs. FPS covers the entire network, including the encoder. We measured it on a server with two NVIDIA V100 GPUs.
+
+| Prediction head | MOT17-val HOTA ↑ | FPS ↑ |
+|:---|---:|---:|
+| Convolution | 60.2 | **14.8** |
+| Self-attention | 63.0 | 4.6 |
+| Deformable attention | 63.8 | 11.8 |
+| Linear attention | 63.5 | 12.5 |
+| **Q-Gated Attention** | **64.4** | 13.3 |
+
+On **MOT17-val**, Q-Attention delivers **2.89× the throughput** of self-attention and gains **1.4 HOTA points**. Compared with convolution, it gains **4.2 HOTA points** at a cost of **1.5 FPS**.
+
+<a id="quick-start"></a>
+
+## 🚀 Quick start
 
 ### Installation
 
@@ -122,9 +130,10 @@ Local scoring requires ground truth for the chosen split. For hidden test labels
 
 </details>
 
-### Try Q-Gated Attention on the CPU
+<details>
+<summary><b>🧪 Try Q-Attention on the CPU without a dataset</b></summary>
 
-From the repository root, try a random feature map. The block changes the channel count and keeps the spatial grid intact. No dataset required.
+From the repository root, try a random feature map. The block changes the channel count and keeps the spatial grid intact.
 
 ```bash
 python - <<'PY'
@@ -140,18 +149,119 @@ PY
 
 Run `python tests/test_tip.py -v` to check the prediction heads, loss and tracker on synthetic data. The tests include a two-frame training step and a track that disappears and comes back.
 
-## Training and evaluation
+</details>
 
-Set up the [dataset folders](docs/DATA_AND_TRAINING.md#directory-layout) and [DLA backbone](pretrain/README.md) first. For MOT17, point `DATA_ROOT` to the directory containing `train/` and `test/`.
+<a id="datasets"></a>
+
+### Data preparation, training, tracking and evaluation
+
+All five datasets use the same [preparation](scripts/prepare_data.sh), [training](scripts/train.sh), [tracking](scripts/test.sh) and [evaluation](scripts/eval_hota.sh) scripts. The dataset name selects the settings. See [directory layout](docs/DATA_AND_TRAINING.md#directory-layout) and [DLA setup](pretrain/README.md) before training.
+
+Choose a dataset below. Replace the example path and run the commands from the repository root.
+
+<details>
+<summary><b>🐝 BEE24 · DLA-34</b></summary>
+
+For local development, you can also use the [temporal half-split](docs/DATA_AND_TRAINING.md#optional-validation).
 
 ```bash
-export DATASET=mot17
-export DATA_ROOT=/path/to/MOT17
-bash scripts/prepare_data.sh "$DATASET"
-NUM_GPUS=2 bash scripts/train.sh "$DATASET"
+export DATASET=bee24 DATA_ROOT=/path/to/BEE24
+bash scripts/prepare_data.sh bee24 --splits train test
+NUM_GPUS=2 bash scripts/train.sh bee24
 ```
 
-The same scripts accept `bee24`, `mot17`, `mot20`, `sportsmot` and `dancetrack`. For the convolutional baseline, set `USE_QATTN=0` for both training and tracking.
+</details>
+
+<details>
+<summary><b>🚶 MOT17 · DLA-34</b></summary>
+
+The converter reads the `*-FRCNN` folders once and skips duplicate copies of the same videos.
+
+```bash
+export DATASET=mot17 DATA_ROOT=/path/to/MOT17
+bash scripts/prepare_data.sh mot17 --splits train test
+NUM_GPUS=2 bash scripts/train.sh mot17
+```
+
+</details>
+
+<details>
+<summary><b>👥 MOT20 · DLA-34</b></summary>
+
+The default global batch size is 16, or eight images per GPU with this command.
+
+```bash
+export DATASET=mot20 DATA_ROOT=/path/to/MOT20
+bash scripts/prepare_data.sh mot20 --splits train test
+NUM_GPUS=2 bash scripts/train.sh mot20
+```
+
+</details>
+
+<details>
+<summary><b>🏀 SportsMOT · DLA-60</b></summary>
+
+Point `DATA_ROOT` to the `dataset/` folder. Training uses the official training split and keeps validation separate.
+
+```bash
+export DATASET=sportsmot DATA_ROOT=/path/to/SportsMOT/dataset
+bash scripts/prepare_data.sh sportsmot --splits train val test
+NUM_GPUS=2 bash scripts/train.sh sportsmot
+```
+
+</details>
+
+<details>
+<summary><b>💃 DanceTrack · DLA-34</b></summary>
+
+Use the official `train/`, `val/` and `test/` directories. To work with just the labeled splits, pass `--splits train val`.
+
+```bash
+export DATASET=dancetrack DATA_ROOT=/path/to/DanceTrack
+bash scripts/prepare_data.sh dancetrack --splits train val test
+NUM_GPUS=2 bash scripts/train.sh dancetrack
+```
+
+</details>
+
+#### Track and evaluate
+
+Keep `DATASET` and `DATA_ROOT` from the block you ran. First, run the [two export commands after training](docs/DATA_AND_TRAINING.md#main-experiments) in the same shell to select your run. Then track the test split.
+
+```bash
+export SPLIT=test
+export TRACKERS_FOLDER="results/${DATASET}_${SPLIT}"
+bash scripts/test.sh "$DATASET" --output_dir "$TRACKERS_FOLDER"
+```
+
+For **DanceTrack** and **SportsMOT**, use the official validation split for local scoring. With TrackEval installed, run these commands after selecting your training run.
+
+```bash
+export SPLIT=val
+export TRACKERS_FOLDER="results/${DATASET}_${SPLIT}"
+bash scripts/test.sh "$DATASET" --output_dir "$TRACKERS_FOLDER"
+bash scripts/eval_hota.sh
+```
+
+For any other split with ground truth, run `bash scripts/eval_hota.sh` after tracking with the same environment. Use a fresh output directory for each run.
+
+<a id="faq"></a>
+
+## 🙋 FAQ
+
+<details>
+<summary><b>Where is the DanceTrack shell script?</b></summary>
+
+Pass `dancetrack` to the shared scripts. [Data preparation](scripts/prepare_data.sh) calls [the DanceTrack converter](src/tools/dancetrack_to_coco.py). [Training](scripts/train.sh) selects DLA-34, 90 epochs and a global batch of 16. [Tracking](scripts/test.sh) supports both `SPLIT=val` and `SPLIT=test`.
+
+</details>
+
+<details>
+<summary><b>How do I run the Conv baseline?</b></summary>
+
+Set `USE_QATTN=0` for both training and tracking. The [decoder settings](scripts/decoder_args.sh) select the convolutional head. Give the baseline its own results directory.
+
+</details>
 
 <details>
 <summary><strong>Why does MOT17 use only the FRCNN folders?</strong></summary>
@@ -160,10 +270,21 @@ MOT17 ships three copies of each video, one per detector. GateMOT predicts its o
 
 </details>
 
-[Training and tracking](docs/DATA_AND_TRAINING.md#main-experiments) · [Validation splits](docs/DATA_AND_TRAINING.md#optional-validation) · [Evaluation](docs/DATA_AND_TRAINING.md#evaluation) · [Implementation notes](docs/IMPLEMENTATION.md)
+<a id="documentation"></a>
 
-## Acknowledgements
+## 📚 Documentation
 
-We thank the authors of [CenterTrack](https://github.com/xingyizhou/CenterTrack), [DLA](https://github.com/ucbdrive/dla), [FairMOT](https://github.com/ifzhang/FairMOT), [ByteTrack](https://github.com/FoundationVision/ByteTrack) and [TrackEval](https://github.com/JonathonLuiten/TrackEval) for sharing their work.
+| Topic | Guide |
+|:---|:---|
+| Data preparation, training and tracking | [Dataset guide](docs/DATA_AND_TRAINING.md#main-experiments) |
+| Local validation and HOTA scoring | [Validation splits](docs/DATA_AND_TRAINING.md#optional-validation) · [TrackEval](docs/DATA_AND_TRAINING.md#evaluation) |
+| Q-Attention, losses and association | [Implementation](docs/IMPLEMENTATION.md) |
+| Tracking videos | [Demo script](scripts/demo.sh) |
+
+## 📜 License
 
 GateMOT is released under the [MIT License](LICENSE). See [NOTICE](NOTICE) for third-party credits. Each dataset has its own terms of use.
+
+## 🙏 Acknowledgements
+
+We thank the authors of [CenterTrack](https://github.com/xingyizhou/CenterTrack), [DLA](https://github.com/ucbdrive/dla), [FairMOT](https://github.com/ifzhang/FairMOT), [ByteTrack](https://github.com/FoundationVision/ByteTrack) and [TrackEval](https://github.com/JonathonLuiten/TrackEval) for sharing their work.

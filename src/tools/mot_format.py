@@ -36,7 +36,7 @@ def convert(dataset, root, splits=None):
     output = root / 'annotations'
     output.mkdir(parents=True, exist_ok=True)
     if splits is None:
-        splits = (['train', 'val', 'test'] if dataset == 'sportsmot'
+        splits = (['train', 'val', 'test'] if dataset in ('sportsmot', 'dancetrack')
                   else ['train', 'test'])
     for split in splits:
         source = 'train' if split.startswith('half') else split

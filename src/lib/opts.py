@@ -19,7 +19,7 @@ def boolean(value):
 class opts(object):
   def __init__(self):
     self.parser = argparse.ArgumentParser()
-    # task 
+    # task
     self.parser.add_argument('--task', default='tracking.ctdet',
                              help='ctdet | ddd | multi_pose '
                              '| tracking or combined with ,')
@@ -30,32 +30,32 @@ class opts(object):
                                   '2: show the network output features'
                                   '3: use matplot to display' # debug = -1 for training and test or demo use 1-4
                                   '4: save all visualizations to disk')
-    self.parser.add_argument('--demo', default='', 
+    self.parser.add_argument('--demo', default='',
                              help='path to image/ image folders/ video. '
                                   'or "webcam"')
     self.parser.add_argument('--resume', action='store_true',
                              help='resume model and optimizer state from --load_model')
     self.parser.add_argument('--dataset', default='custom', choices=['custom'],
                              help='MOT-format data loaded from the specified image directory and annotation JSON')
-    
-    # system  
-    self.parser.add_argument('--seed', type=int, default=317, 
+
+    # system
+    self.parser.add_argument('--seed', type=int, default=317,
                              help='random seed') # from CornerNet
-    
+
     # DDP mode
     self.parser.add_argument('--local_rank', type=int, default = -1 )
     self.parser.add_argument('--local-rank', type=int, default = -1, dest='local_rank' )
-    
+
     # visual
     self.parser.add_argument('--save_imgs', default='', help='')
     self.parser.add_argument('--save_img_suffix', default='', help='')
     self.parser.add_argument('--save_video', action='store_true')# test
     self.parser.add_argument('--save_framerate', type=int, default= 30 )
-    self.parser.add_argument('--video_h', type=int, default=544, help='')
-    self.parser.add_argument('--video_w', type=int, default=1024, help='')
+    self.parser.add_argument('--video_h', type=int, default=608, help='')
+    self.parser.add_argument('--video_w', type=int, default=1088, help='')
     self.parser.add_argument('--vis_thresh', type=float, default=0.3,
                              help='visualization threshold.')
-    self.parser.add_argument('--debugger_theme', default='white', 
+    self.parser.add_argument('--debugger_theme', default='white',
                              choices=['white', 'black'])
     self.parser.add_argument('--show_track_color', action='store_true')# F -- use for vis
     self.parser.add_argument('--not_show_bbox', action='store_true')# F --- use for debugger/vis
@@ -66,20 +66,24 @@ class opts(object):
     self.parser.add_argument('--show_trace', action='store_true')# -----use for vis -- show trajectories
 
     # model sets
-    self.parser.add_argument('--use_qattn', action='store_true',
-                             help='use GateMOT Q-Attention heads; omitted selects the Conv baseline')
+    self.parser.add_argument('--siou_weight', type=float, default=None,
+                             help='Absolute SIoU coefficient (TIP defaults to box weight)')
+    self.parser.add_argument('--use_qattn', action='store_true', default=True,
+                             help='Use Q-Attention heads (default)')
+    self.parser.add_argument('--use_conv', dest='use_qattn', action='store_false',
+                             help='Use convolutional heads for the baseline')
     self.parser.add_argument('--load_model', default='',
                              help='path to pretrained model')
-    self.parser.add_argument('--arch', default='dla34', 
+    self.parser.add_argument('--arch', default='dla34',
                              help='DLA backbone: dla34 for BEE24/MOT17/MOT20, dla60 for SportsMOT')
-    self.parser.add_argument('--dla_node', default='dcn') 
+    self.parser.add_argument('--dla_node', default='dcn')
     self.parser.add_argument('--no_pretrained', action='store_true', help='Random initialization for smoke tests, not reported training')
     self.parser.add_argument('--allow_partial_load', action='store_true', help='Explicit transfer initialization only; not benchmark evaluation')
     self.parser.add_argument('--device', choices=['auto','cpu','cuda'], default='auto')
-    self.parser.add_argument('--weight_decay', type=float, default=0.0)
-    self.parser.add_argument('--warmup_epochs', type=int, default=0)
+    self.parser.add_argument('--weight_decay', type=float, default=1e-4)
+    self.parser.add_argument('--warmup_epochs', type=int, default=3)
     self.parser.add_argument('--output_dir', default='')
-    self.parser.add_argument('--fuse', action='store_true') 
+    self.parser.add_argument('--fuse', action='store_true')
     self.parser.add_argument('--head_conv', type=int, default= 256,
                              help='hidden channels in each prediction head; '
                                   '-1 selects the default width.')
@@ -96,40 +100,37 @@ class opts(object):
     self.parser.add_argument('--efficient_level', type=int, default=0)
     self.parser.add_argument('--prior_bias', type=float, default= -2.19) # -2.19
 
-    # input res 
-    self.parser.add_argument('--input_h', type=int, default=544, 
+    # input res
+    self.parser.add_argument('--input_h', type=int, default=608,
                              help='input height. -1 for default from dataset.')
-    self.parser.add_argument('--input_w', type=int, default=1024, 
+    self.parser.add_argument('--input_w', type=int, default=1088,
                              help='input width. -1 for default from dataset.')
 
     # train
     self.parser.add_argument('--num_workers', type=int, default=8,
                              help='dataloader threads. 0 for single-thread.')
-    self.parser.add_argument('--batch_size', type=int, default= 4 ,
+    self.parser.add_argument('--batch_size', type=int, default= 16 ,
                              help='batch size')
     self.parser.add_argument('--optim', default='adam')
-    self.parser.add_argument('--lr', type=float, default=1e-4, 
-                             help='learning rate for batch size 32 - 1.25e-4.')
-    self.parser.add_argument('--lr_step', type=str, default='20,40,50',
+    self.parser.add_argument('--lr', type=float, default=1.25e-4,
+                             help='initial learning rate.')
+    self.parser.add_argument('--lr_step', type=str, default='60',
                              help='drop learning rate by 10.')
     self.parser.add_argument('--num_epochs', type=int, default=70,
                              help='total training epochs.')
     self.parser.add_argument('--val_intervals', type=int, default=5,
                              help='checkpoint saving interval; does not run validation.')
-    self.parser.add_argument('--hm_disturb', type=float, default=0)
-    self.parser.add_argument('--lost_disturb', type=float, default=0)
-    self.parser.add_argument('--fp_disturb', type=float, default=0)
-    self.parser.add_argument('--same_aug_pre', action='store_true')
-    self.parser.add_argument('--max_frame_dist', type=int, default=3)
-    
-    # branches 
-    self.parser.add_argument('--reid', type=boolean ,default=True )          
-    self.parser.add_argument('--reid_weight', type=float, default=0.1)
+    self.parser.add_argument('--hm_disturb', type=float, default=.05)
+    self.parser.add_argument('--lost_disturb', type=float, default=.4)
+    self.parser.add_argument('--fp_disturb', type=float, default=.1)
+    # branches
+    self.parser.add_argument('--reid', type=boolean ,default=True )
+    self.parser.add_argument('--reid_weight', type=float, default=1.0)
     self.parser.add_argument('--tracking', type=boolean ,default=True)
     self.parser.add_argument('--tracking_weight', type=float, default=1)
     self.parser.add_argument('--ltrb_amodal',type=boolean ,default=True,)
     self.parser.add_argument('--ltrb_amodal_weight', type=float, default=0.1)
-    self.parser.add_argument('--wh', action='store_true', help='use wh head for bbox size')
+    self.parser.add_argument('--wh', action='store_true', default=True, help='enable the auxiliary width and height head')
     self.parser.add_argument('--wh_weight', type=float, default=0.1,
                              help='loss weight for wh head.')
     self.parser.add_argument('--hm_weight', type=float, default=1,
@@ -146,8 +147,8 @@ class opts(object):
                              help='multi scale test augmentation.')
     self.parser.add_argument('--nms', action='store_true',
                              help='run nms in testing.')
-    self.parser.add_argument('--K', type=int, default=200,
-                             help='max number of output objects.') 
+    self.parser.add_argument('--K', type=int, default=256,
+                             help='max number of output objects.')
     self.parser.add_argument('--fix_short', type=int, default=-1)
     self.parser.add_argument('--keep_res', action='store_true',
                              help='keep the original resolution'
@@ -164,19 +165,9 @@ class opts(object):
     self.parser.add_argument('--vis_gt_bev', default='', help='')
 
     # dataset for aug
-    self.parser.add_argument('--not_rand_crop', action='store_true',
-                             help='not use the random crop data augmentation'
-                                  'from CornerNet.')
-    self.parser.add_argument('--not_max_crop', action='store_true',
-                             help='used when the training dataset has'
-                                  'inbalanced aspect ratios.')
-    self.parser.add_argument('--shift', type=float, default=0,
-                             help='when not using random crop, 0.1'
-                                  'apply shift augmentation.')
-    self.parser.add_argument('--scale', type=float, default=0,
-                             help='when not using random crop, 0.4'
-                                  'apply scale augmentation.')
-    self.parser.add_argument('--aug_rot', type=float, default=0, 
+    self.parser.add_argument('--shift', type=float, default=0.10)
+    self.parser.add_argument('--scale', type=float, default=0.40)
+    self.parser.add_argument('--aug_rot', type=float, default=0,
                              help='probability of applying '
                                   'rotation augmentation.')
     self.parser.add_argument('--rotate', type=float, default=0,
@@ -189,33 +180,28 @@ class opts(object):
                                   'from CornerNet')
 
     # Tracking
-    self.parser.add_argument('--pre_hm', action='store_true')
+    self.parser.add_argument('--pre_hm', action='store_true', default=True)
+    self.parser.add_argument('--no_pre_hm', dest='pre_hm', action='store_false')
     self.parser.add_argument('--zero_pre_hm', action='store_true')
     self.parser.add_argument('--pre_thresh', type=float, default=-1)
-    self.parser.add_argument('--track_thresh', type=float, default=-1)
-    self.parser.add_argument('--new_thresh', type=float, default=0.3)
-    self.parser.add_argument('--hungarian', action='store_true', help='if false, using Greedy matching')
+    self.parser.add_argument('--track_thresh', type=float, default=0.4)
+    self.parser.add_argument('--new_thresh', type=float, default=0.4)
+    self.parser.add_argument('--hungarian', action='store_true', default=None,
+                             help='Use Hungarian motion assignment (TIP default)')
+    self.parser.add_argument('--greedy', dest='hungarian', action='store_false', default=None,
+                             help='Use greedy motion assignment for the association ablation')
     self.parser.add_argument('--max_age', type=int, default=30 )
-    self.parser.add_argument('--motion_cost_limit', type=float, default=0.75,
-                             help='First-stage cost limit. Cost is 1-IoU, so 0.75 keeps IoU >= 0.25.')
-    self.parser.add_argument('--app_cost_limit', type=float, default=0.35,
-                             help='Second-stage cosine-distance limit. 0.35 keeps similarity >= 0.65.')
+    self.parser.add_argument('--motion_cost_limit', type=float, default=0.70,
+                             help='First-stage cost limit. Cost is 1-IoU, so 0.70 keeps IoU >= 0.30.')
+    self.parser.add_argument('--app_cost_limit', type=float, default=0.40,
+                             help='Second-stage cosine-distance limit. 0.40 keeps similarity >= 0.60.')
     self.parser.add_argument('--app_iou_gate', type=float, default=0.9,
                              help='Drop appearance pairs whose IoU cost exceeds this value.')
-    self.parser.add_argument('--confirm_cost_limit', type=float, default=0.7,
-                             help='Third-stage cost limit for unconfirmed tracks.')
-    self.parser.add_argument('--box_ema_long', type=float, default=0.65,
-                             help='Box EMA weight after the tracklet exceeds box_ema_switch.')
-    self.parser.add_argument('--box_ema_short', type=float, default=0.35,
-                             help='Box EMA weight for shorter tracklets.')
-    self.parser.add_argument('--box_ema_switch', type=int, default=5)
-    self.parser.add_argument('--buffer_score', type=float, default=0.55,
-                             help='Unconfirmed tracks at or above this score are kept for one frame.')
     self.parser.add_argument('--reid_momentum', type=float, default=0.4,
                              help='gamma in the confidence-adaptive appearance update.')
     self.parser.add_argument('--inital_thresh', type=float, default=0.5)
     self.parser.add_argument('--test_device', type=int, default=0, help='a test device is selected .')
-    
+
     # loss
     self.parser.add_argument('--reg_loss', default='l1',
                              help='regression loss: sl1 | l1 | l2')
@@ -230,11 +216,11 @@ class opts(object):
     # custom dataset
     self.parser.add_argument('--custom_dataset_img_path', default='')
     self.parser.add_argument('--custom_dataset_ann_path', default='')
-    
+
     # test data sets
     self.parser.add_argument('--test_data_root', default='')
-    
-    
+
+
 
   def parse(self, args=''):
     if args == '':#T
@@ -248,11 +234,15 @@ class opts(object):
       self.parser.error('--resume requires a complete checkpoint, not --allow_partial_load')
     if opt.head_kernel < 1 or opt.head_kernel % 2 == 0:
       self.parser.error('--head_kernel must be a positive odd integer')
-    if opt.num_head_conv < 0 or opt.num_head_conv > 4:
-      self.parser.error('--num_head_conv must be between 0 and 4')
+    if opt.hungarian is None:
+      opt.hungarian = True
+    if opt.siou_weight is None:
+      opt.siou_weight = opt.ltrb_amodal_weight
+    if opt.num_head_conv < 1 or opt.num_head_conv > 4:
+      self.parser.error('--num_head_conv must be between 1 and 4')
     if opt.head_conv != -1 and opt.head_conv < 1:
       self.parser.error('--head_conv must be positive or -1 for the default width')
-  
+
     opt.test_scales = [float(i) for i in opt.test_scales.split(',')]
     opt.save_imgs = [i for i in opt.save_imgs.split(',')] \
       if opt.save_imgs != '' else []
@@ -281,8 +271,8 @@ class opts(object):
     if opt.head_conv == -1: # init default head_conv
       opt.head_conv = 256 if 'dla' in opt.arch else 64  # Default head width.
 
-    opt.pad = 127 if 'hourglass' in opt.arch else 31 
-    opt.num_stacks = 2 if opt.arch == 'hourglass' else 1 
+    opt.pad = 127 if 'hourglass' in opt.arch else 31
+    opt.num_stacks = 2 if opt.arch == 'hourglass' else 1
 
     # log dirs
     opt.root_dir = os.path.join(os.path.dirname(__file__), '..', '..')# get file path
@@ -290,7 +280,7 @@ class opts(object):
     opt.exp_dir = os.path.join(opt.root_dir, 'exp', opt.task)
     opt.save_dir = os.path.join(opt.exp_dir, opt.exp_id)
     opt.debug_dir = os.path.join(opt.save_dir, 'debug')
-      
+
     return opt
 
 
@@ -299,32 +289,32 @@ class opts(object):
     opt.output_w = opt.input_w // opt.down_ratio
     opt.input_res = max(opt.input_h, opt.input_w) #  input_resolution
     opt.output_res = max(opt.output_h, opt.output_w) #  output_resolution
-    
+
     # build heads
     opt.heads = {'hm': opt.num_classes, 'reg': 2}
     if 'tracking' in opt.task:# T
-      opt.heads.update({'tracking': 2}) 
-      # opt.heads = {'hm', 'reg', 'tracking', 'ltrb_amodal'} 
+      opt.heads.update({'tracking': 2})
+
     if opt.ltrb_amodal:
       opt.heads.update({'ltrb_amodal': 4})
     if opt.wh:
       opt.heads.update({'wh': 2})
     if opt.reid:
       opt.heads.update({'reid': 128})
-      
+
     # the loss weight per head
-    weight_dict = {'hm': opt.hm_weight, 'reg': opt.off_weight, 
+    weight_dict = {'hm': opt.hm_weight, 'reg': opt.off_weight,
                    'amodel_offset': opt.amodel_offset_weight,
                    'reid': opt.reid_weight, 'tracking': opt.tracking_weight,
                    'ltrb_amodal': opt.ltrb_amodal_weight,
-                   'wh': opt.wh_weight } # use for loss           
+                   'wh': opt.wh_weight } # use for loss
     opt.weights = {head: weight_dict[head] for head in opt.heads}# use for loss
-    
+
     for head in opt.weights:
       if opt.weights[head] == 0:
-        del opt.heads[head] # delete branch which have the loss weight == 0 
+        del opt.heads[head] # delete branch which have the loss weight == 0
     opt.head_conv = {head: [opt.head_conv \
-      for i in range(opt.num_head_conv if head != 'reg' else 1)] for head in opt.heads}
+      for i in range(opt.num_head_conv)] for head in opt.heads}
     # ouput channel 256
     if opt.local_rank in [-1,0]:
       lg.info('input h: {},  w: {}'.format(opt.input_h, opt.input_w))

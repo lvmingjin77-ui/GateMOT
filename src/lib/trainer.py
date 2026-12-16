@@ -56,7 +56,7 @@ class GenericLoss(torch.nn.Module):
   
     if opt.iouloss:
       losses['iou'] = 0 
-      iou_weight = 2 
+      iou_weight = opt.siou_weight
 
     for s in range(opt.num_stacks):
       output = outputs[s]# output = {'hm':, 'reg':, 'tracking':, 'ltrb_amodal':, 'reid':}

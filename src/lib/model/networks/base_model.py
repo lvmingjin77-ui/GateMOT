@@ -11,7 +11,7 @@ def fill_fc_weights(layers):
         if isinstance(m, nn.Conv2d):
             if m.bias is not None:
                 nn.init.constant_(m.bias, 0)
-                
+
 class QAttention(nn.Module):
   """Q-Gated Attention for one dense task head.
 
@@ -59,56 +59,31 @@ class BaseModel(nn.Module):
         super(BaseModel, self).__init__()
         head_kernel = opt.head_kernel
         self.num_stacks = num_stacks# 1
-        self.heads = heads#{'hm': 5, 'reg': 2, 'tracking': 2, 'ltrb_amodal': 4, 'reid': 128}
+        self.heads = heads
         for head in self.heads:
             classes = self.heads[head]# num_classes
             head_conv = head_convs[head]# 256
-            if len(head_conv) > 0:
-              out = nn.Conv2d(head_conv[-1], classes, 
-                    kernel_size=1, stride=1, padding=0, bias=True)# 256 num_classes 1 1
-              if opt.use_qattn:
-                conv = QAttention(last_channel, head_conv[0])
-              else:
-                conv = nn.Conv2d(last_channel, head_conv[0],
-                                 kernel_size=head_kernel,
-                                 padding=head_kernel // 2, bias=True)
-              convs = [conv]
-              for k in range(1, len(head_conv)):
-                  convs.append(nn.Conv2d(head_conv[k - 1], head_conv[k], 
-                               kernel_size=1, bias=True))
-              if len(convs) == 1:
-                fc = nn.Sequential(conv, nn.ReLU(inplace=True), out)
-              elif len(convs) == 2:
-                fc = nn.Sequential(
-                  convs[0], nn.ReLU(inplace=True), 
-                  convs[1], nn.ReLU(inplace=True), out)
-              elif len(convs) == 3:
-                fc = nn.Sequential(
-                    convs[0], nn.ReLU(inplace=True), 
-                    convs[1], nn.ReLU(inplace=True), 
-                    convs[2], nn.ReLU(inplace=True), out)
-              elif len(convs) == 4:
-                fc = nn.Sequential(
-                    convs[0], nn.ReLU(inplace=True), 
-                    convs[1], nn.ReLU(inplace=True), 
-                    convs[2], nn.ReLU(inplace=True), 
-                    convs[3], nn.ReLU(inplace=True), out)
-              if 'hm' in head:
-                fc[-1].bias.data.fill_(opt.prior_bias)
-              else:
-                fill_fc_weights(fc)
-            else:
-              fc = nn.Conv2d(last_channel, classes, kernel_size=1,
-                             stride=1, padding=0, bias=True)
-              if 'hm' in head:
-                fc.bias.data.fill_(opt.prior_bias)
-              else:
-                fill_fc_weights(fc)
+            layers = []
+            width = last_channel
+            for hidden in head_conv:
+              block = (QAttention(width, hidden) if opt.use_qattn else
+                       nn.Conv2d(width, hidden, head_kernel, padding=head_kernel // 2))
+              layers.extend([block, nn.ReLU(inplace=True)])
+              width = hidden
+            if head == 'reid':
+              layers.extend([nn.Conv2d(width, 128, 3, padding=1, bias=False),
+                             nn.BatchNorm2d(128), nn.ReLU(inplace=True)])
+              width = 128
+            layers.append(nn.Conv2d(width, classes, 1))
+            fc = nn.Sequential(*layers)
+            fill_fc_weights(fc)
+            if 'hm' in head:
+              nn.init.constant_(fc[-1].bias, opt.prior_bias)
             self.__setattr__(head, fc)
 
     def img2feats(self, x):
       raise NotImplementedError
-    
+
     def imgpre2feats(self, x, pre_img=None, pre_hm=None):
       raise NotImplementedError
 

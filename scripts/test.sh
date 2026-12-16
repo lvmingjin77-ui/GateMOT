@@ -6,12 +6,12 @@
 #
 # SPLIT=test reads images from test/ and annotations/test.json.
 # SPLIT=halftrain or halfval reads images from train/ and the matching json.
-# SportsMOT also accepts SPLIT=val, which reads val/ and annotations/val.json.
+# SportsMOT and DanceTrack also accept SPLIT=val, which reads val/ and annotations/val.json.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 export PYTHONPATH="${ROOT}/src:${PYTHONPATH:-}"
-DATASET=${1:?Usage: scripts/test.sh bee24|mot17|mot20|sportsmot}
+DATASET=${1:?Usage: scripts/test.sh bee24|mot17|mot20|dancetrack|sportsmot}
 : "${DATA_ROOT:?Set DATA_ROOT to the dataset root}"
 : "${LOAD_MODEL:?Set LOAD_MODEL to a .pth checkpoint}"
 
@@ -36,6 +36,9 @@ case "$DATASET" in
     ;;
   mot17|mot20)
     K=256; CLS=1
+    ;;
+  dancetrack)
+    K=100; CLS=1; NEW_THRESH=0.5
     ;;
   sportsmot)
     ARCH=dla60

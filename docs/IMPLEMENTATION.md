@@ -2,6 +2,8 @@
 
 Implementation details for the DLA models and the defaults in `scripts/train.sh` and `scripts/test.sh`.
 
+The scripts use the manuscript settings for GateMOT. This package has not been benchmarked against those runs.
+
 ## Q-Attention
 
 `src/lib/model/networks/base_model.py` implements each task-specific operator. With input `X`, the checkpoint names `conv1`, `conv2`, and `conv3` are the Value, Key, and Query projections respectively.
@@ -12,9 +14,9 @@ Implementation details for the DLA models and the defaults in `scripts/train.sh`
 
 All projections/fusion are 1×1 convolutions. The pool has stride 1 and padding 1. There is no global affinity matrix or spatial softmax. The ungated Value is retained in both normal and BN-fused inference. A ReLU and final 1×1 predictor follow the transform. Query selection and local aggregation remain separate from global pairwise aggregation, which is absent.
 
-DLA-34 supplies 64 input channels and DLA-60 supplies 128. Both use 256 intermediate channels. `--num_head_conv 1` is the provided configuration. Larger values add 1×1 transforms after the first Q-Attention block, not a stack of independent Q-Attention blocks.
+DLA-34 supplies 64 input channels and DLA-60 supplies 128. Both use 256 intermediate channels. `--num_head_conv 1` is the provided configuration. Larger values stack the specified number of Q-Attention or convolutional blocks. For appearance, a 3×3 convolution maps 256 channels to 128, followed by batch normalization, ReLU and a 1×1 projection to 128 dimensions. This extra stage is shared by the Conv and Q-Attention variants.
 
-The `--use_qattn` flag selects Q-Attention. Without it, each head uses a 3×3 Conv → ReLU → 1×1 predictor, with no BatchNorm in the head. `--head_kernel` changes only the first Conv baseline layer. The public train/test/demo scripts enable `--use_qattn` by default; set `USE_QATTN=0` for the Conv baseline. Use the same decoder setting for training, resume, and inference. All other task heads, losses, and association settings are shared.
+The shell scripts select Q-Attention by default. Use `USE_QATTN=0` for the Conv baseline and keep this setting fixed for training and inference.
 
 | Head | Output | Role |
 |---|---:|---|
@@ -31,21 +33,19 @@ Inference decodes boxes from `ltrb_amodal`, not the auxiliary `wh` head. Default
 
 Current RGB, previous RGB, and previous center heatmap pass through separate stems and are added.
 
-Modulated DCN uses `torchvision.ops.deform_conv2d`, retaining the original parameter names, offset/mask projection, and tensor shapes. No separately compiled DCNv2 extension is needed.
+Modulated DCN uses `torchvision.ops.deform_conv2d`, retaining the DCNv2 parameter names, offset/mask projection, and tensor shapes. No separately compiled DCNv2 extension is needed.
+
+The encoder pads the current frame, previous frame and previous heatmap on the right and bottom to multiples of 32 when necessary. The feature map is cropped before the heads. A 1080×1920 input therefore uses 1088×1920 inside DLA and a 270×480 prediction grid. The default 608×1088 canvas needs no internal padding. These are the dimensions of this implementation.
 
 ## Loss and optimization
 
-With the supplied scripts, the loss before the final batch multiplier is
+The box loss defaults to 0.1 × (L1 + SIoU). The manuscript specifies the combined weight. The two terms receive equal coefficients in this implementation. Set `--siou_weight` to override the absolute SIoU coefficient. Distance and shape penalties apply to disjoint boxes as well. The auxiliary size loss has weight 0.1. The identity loss has weight 0.5 on DanceTrack and 1 elsewhere. All other task weights are 1. The trainer multiplies the total loss by the per-process batch size.
 
-`L = Lhm + Lreg + Ltracking + 0.1 * Lltrb_L1 + 0.1 * Lwh + wReID * LReID + 2 * LSIoU`.
-
-`wReID` is 1.0 for all four datasets. The total loss is multiplied by the **per-process batch size**. The trainable identity classifier belongs to the loss module and is not an inference parameter. Identity count is derived from the selected training JSON.
-
-Adam defaults to zero weight decay. LR is multiplied by 0.1 after each listed decay epoch. `--warmup_epochs N` optionally applies epoch-wise linear warmup. Defaults do not enable it. Seeds cover Python, NumPy and PyTorch. Distributed samplers are reseeded each epoch. Resume restores optimizer state but not random-generator states.
+The scripts use Adam with weight decay 1e-4 and linear warmup over two epochs for BEE24 and three elsewhere. The learning rate drops tenfold after the specified step epoch.
 
 ## Augmentation
 
-Random crop is enabled in the scripts, drawing scale from 0.6, 0.7, …, 1.3. Shift/scale affine jitter is the alternative when `--not_rand_crop` is supplied with nonzero `--shift` and/or `--scale`. BEE24 rotation is Gaussian with standard deviation 15°, clipped to ±30°, applied with probability 1. SportsMOT disables horizontal flips, while other scripts use probability 0.5. Color augmentation uses CornerNet brightness, contrast and saturation scale 0.4 plus lighting scale 0.1. The image transform uses a centered affine warp. Previous-frame heatmap disturbance settings are 0.05 positional noise, 0.4 dropped centers, and 0.1 false centers.
+Both training and inference normalize OpenCV channels using the mean and standard deviation in `GenericDataset`, then supply RGB to the encoder. Preprocessing fits the source image inside the input canvas with padding on the right and bottom. The current frame and its predecessor share the spatial transform. At sequence start, the current frame is reused with an empty previous heatmap. Uniform affine jitter uses up to 10% translation per axis and 40% scale variation. BEE24 uses rotations up to 15 degrees. The flip probability is 0.5 except on SportsMOT, where it is zero. Brightness, contrast and saturation vary by 20% and hue by 0.1 turns. Previous centers receive Gaussian jitter with scale 0.05. Dropping a center (probability 0.4) and adding a false center (probability 0.1) are independent draws. Both affect only the heatmap. Motion supervision uses the annotated previous center. Training target capacity follows the largest annotation list in the split. `--K` limits decoding candidates only.
 
 ## Association
 
@@ -54,16 +54,13 @@ Online association is implemented in `src/lib/tracker_zoo/dctrack.py`.
 | Operation | Implementation default |
 |---|---|
 | Detection threshold | 0.4 |
-| New track threshold | 0.4 |
-| Motion assignment | IoU cost ≤0.75, equivalent to IoU ≥0.25 |
-| Lost-track appearance assignment | cosine distance ≤0.35, equivalent to similarity ≥0.65 |
-| Appearance geometric gate | IoU cost ≤0.9 |
-| Unconfirmed assignment | cost ≤0.7 |
+| New track threshold | 0.5 on DanceTrack, 0.4 elsewhere |
+| Motion assignment | IoU ≥0.2 on BEE24, ≥0.3 elsewhere |
+| Lost-track appearance assignment | cosine similarity ≥0.5 on BEE24, ≥0.7 on DanceTrack, ≥0.6 elsewhere |
+| Appearance geometric gate | IoU ≥0.1 between the current box and the last observed track box |
 | Lost-track lifetime | 20 frames BEE24, 30 otherwise |
-| Box/center EMA | previous estimate weight 0.35, rising to 0.65 after 5 updates |
-| Unconfirmed retention threshold | score ≥0.55 |
 
-The buffer implementation can move an unmatched high-score unconfirmed track to the lost pool, where `max_age` applies.
+The tracker translates both corners of the current box by the backward displacement. The first stage solves the linear assignment problem with lap.lapjv (Jonker-Volgenant) to match these boxes to active tracks. The command-line flag for this mode is --hungarian. Pass `--greedy` to change this first assignment. Remaining detections can recover tracks that were already lost at the start of the frame by cosine similarity with an IoU gate. New tracks activate immediately at the initialization threshold. Matched tracks store the current box and refined center directly. The next heatmap uses those centers.
 
 The appearance update is `normalize(0.4 * (1-score) * old + 0.6 * score * new)`. Motion targets are `previous_center - current_integer_cell`; postprocessing accounts for the refined current center, and back-projection adds the resulting offset.
 
@@ -71,8 +68,11 @@ The appearance update is `normalize(0.4 * (1-score) * old + 0.6 * score * new)`.
 
 The annotation manifest is the source of truth for frame membership. Frames with no predicted objects still count as misses when GT objects exist. Internal CLEAR evaluation is diagnostic. TrackEval bundles consistently filter and renumber GT and predictions for half-validation, preserving the originals. MOT17/MOT20 use MOTChallenge preprocessing. Other supported datasets are treated as a single tracked class without MOT pedestrian-class preprocessing.
 
-## Release settings
+## Experiment configuration
 
-The training and inference scripts use the settings documented above: separate input stems, L1 plus SIoU box supervision, no default warmup or weight decay, and the listed association thresholds, appearance update, and rotation sampler. For downloaded weights, use the matching inference commands in the [checkpoint guide](MODELS.md).
+Use the dataset argument to `scripts/train.sh` and `scripts/test.sh` to select the encoder, thresholds and training schedule. Training records the resolved options in `run_config.json`.
 
-Generate annotation files with the converters in this repository. They assign identity labels per sequence, and evaluation counts frames without predictions.
+## Frozen-head analysis (Supplementary Table XIX)
+
+The archived head-level measurements are in `diagnostics/reference.csv`.
+See [the diagnostic protocol](../diagnostics/README.md) for the inputs and the correspondence between CSV columns and tables.

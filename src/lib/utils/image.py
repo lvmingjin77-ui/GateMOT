@@ -13,6 +13,24 @@ import numpy as np
 import cv2
 import random
 
+def tip_geometry(width, height, dst_width, dst_height):
+    """Use the same width-based affine transform for both inputs and decoded boxes."""
+    ratio = max(width / dst_width, height / dst_height)
+    center = np.array([dst_width, dst_height], dtype=np.float32) * (ratio / 2)
+    return center, dst_width * ratio
+
+
+def tip_color_jitter(rng, bgr):
+    """Apply bounded brightness, contrast, saturation and hue jitter in BGR space."""
+    brightness, contrast, saturation = rng.uniform(0.8, 1.2, 3)
+    mean = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).mean()
+    image = np.clip(((bgr - mean) * contrast + mean) * brightness, 0, 1)
+    hsv = cv2.cvtColor(image.astype(np.float32), cv2.COLOR_BGR2HSV)
+    hsv[..., 0] = (hsv[..., 0] + rng.uniform(-36, 36)) % 360
+    hsv[..., 1] = np.minimum(1, hsv[..., 1] * saturation)
+    return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+
+
 def flip(img):
   return img[:, :, ::-1].copy()  
 

@@ -703,17 +703,20 @@ class DLASeg(BaseModel):
         
 
     def img2feats(self, x):
-        x = self.base(x)
-        x = self.dla_up(x)
-
-        y = []
-        for i in range(self.last_level - self.first_level):
-            y.append(x[i].clone())
-        self.ida_up(y, 0, len(y))
-
-        return [y[-1]]
+        return self.imgpre2feats(x)
 
     def imgpre2feats(self, x, pre_img=None, pre_hm=None):
+        # All three stems share one origin. DLA needs stride-32 alignment,
+        # but the heads and supervision use the requested stride-4 grid.
+        h, w = x.shape[-2:]
+        pad = (0, -w % 32, 0, -h % 32)
+        padded = any(pad)
+        if padded:
+            x = F.pad(x, pad)
+            if pre_img is not None:
+                pre_img = F.pad(pre_img, pad)
+            if pre_hm is not None:
+                pre_hm = F.pad(pre_hm, pad)
         x = self.base(x, pre_img, pre_hm)
         x = self.dla_up(x)
 
@@ -722,4 +725,6 @@ class DLASeg(BaseModel):
             y.append(x[i].clone())
         self.ida_up(y, 0, len(y))
 
+        if padded:
+            return [y[-1][..., :h // 4, :w // 4].contiguous()]
         return [y[-1]]

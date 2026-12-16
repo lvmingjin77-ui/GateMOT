@@ -4,14 +4,10 @@ from __future__ import print_function
 import numpy as np
 from lib.utils.basetrack import BaseTrack, TrackState
 from collections import deque
-from lib.utils.match import  embedding_distance, fuse_score_iou, linear_assignment, iou_distance, ct_distance_iou_match
+from lib.utils.match import  embedding_distance, linear_assignment, iou_distance, ct_distance_iou_match
 class STrack(BaseTrack):
   # Overwritten from the tracker options. These defaults match the reported association.
   reid_momentum = 0.4
-  box_ema_long = 0.65
-  box_ema_short = 0.35
-  box_ema_switch = 5
-
   def __init__(self, tlbr, cls_id, ct, tracking_offset, score, feat):
     # wait activate
     self.tlbr = tlbr
@@ -22,7 +18,7 @@ class STrack(BaseTrack):
 
     self.is_activated = False
     self.tracklet_len = 0
-    
+
     self.smooth_feat = None
     self.curr_feat = None
     self.features = deque([], maxlen=30)
@@ -44,15 +40,14 @@ class STrack(BaseTrack):
     self.features.append(feat)
     self.smooth_feat /= max(np.linalg.norm(self.smooth_feat), 1e-12)
 
-  
+
   def activate(self, frame_id):
     """Start a new tracklet"""
     self.track_id = self.next_id()
     self.tracklet_len = 0
     self.state = TrackState.Tracked
-    if frame_id == 1:
-      self.is_activated = True
-   
+    self.is_activated = True
+
     self.frame_id = frame_id
     self.start_frame = frame_id
 
@@ -74,25 +69,18 @@ class STrack(BaseTrack):
 
   def update(self, new_track, frame_id):
     """
-    Update a matched track :type new_track: 
+    Update a matched track :type new_track:
     """
     self.frame_id = frame_id
     self.tracklet_len += 1
 
-    # Box and center EMA. Longer tracklets use the larger weight.
-    if self.tracklet_len > 1:
-      alpha = self.box_ema_long if self.tracklet_len > self.box_ema_switch else self.box_ema_short
-      self.tlbr = alpha * self.tlbr + (1 - alpha) * new_track.tlbr
-      self.ct = alpha * self.ct + (1 - alpha) * new_track.ct
-    else:
-      self.tlbr = new_track.tlbr
-      self.ct = new_track.ct
-    
+    self.tlbr = new_track.tlbr
+    self.ct = new_track.ct
     self.tracking_offset = new_track.tracking_offset
     self.cls_id = new_track.cls_id
     if new_track.curr_feat is not None:
       self.update_features(new_track.curr_feat, new_track.score)
-    
+
     self.state = TrackState.Tracked
     self.is_activated = True
 
@@ -109,54 +97,47 @@ class Tracker(object):
     self.motion_cost_limit = opt.motion_cost_limit
     self.app_cost_limit = opt.app_cost_limit
     self.app_iou_gate = opt.app_iou_gate
-    self.confirm_cost_limit = opt.confirm_cost_limit
-    self.buffer_score = opt.buffer_score
     STrack.reid_momentum = opt.reid_momentum
-    STrack.box_ema_long = opt.box_ema_long
-    STrack.box_ema_short = opt.box_ema_short
-    STrack.box_ema_switch = opt.box_ema_switch
     self.reset()
-      
+
   def reset(self):# reset tracker for every seq
     self.frame_id = 0
     self.tracks = [] # total tracklets pre_frame
-    self.tracked_stracks = []  # type: list[STrack] 
+    self.tracked_stracks = []  # type: list[STrack]
     self.lost_stracks = []  # type: list[STrack]
     self.removed_stracks = []  # type: list[STrack]
     self.num_emb = 0
 
   def step(self, results):
     self.frame_id += 1
-    activated_starcks = [] 
-    refind_stracks = [] 
-    lost_stracks = [] 
-    removed_stracks = [] 
+    activated_starcks = []
+    refind_stracks = []
+    lost_stracks = []
+    removed_stracks = []
+
+    # Expire stale templates before they can compete for a detection.
+    expired = [t for t in self.lost_stracks if self.frame_id - t.end_frame > self.max_time_lost]
+    for track in expired:
+      track.mark_removed()
+    removed_stracks.extend(expired)
+    self.lost_stracks = sub_stracks(self.lost_stracks, expired)
 
     if len(results):
-      dets = [STrack(x['bbox'], x['class'], x['ct'], x['tracking'], x['score'], x['reid']) 
+      dets = [STrack(x['bbox'], x['class'], x['ct'], x['tracking'], x['score'], x['reid'])
                         for x in results]
     else:
       dets = []
-    
-    unconfirmed = []
-    tracked_stracks = []  # type: list[STrack]
-    for track in self.tracked_stracks:
-      if not track.is_activated:
-        unconfirmed.append(track)#unact tracked
-      else:
-        tracked_stracks.append(track)#act tracked
 
-    """ Step 1: motion-guided back-projection, then IoU assignment.
-    tracking_offset is trained as previous_center - current_cell, so the
-    previous location is current_center + offset.
-    """
+    tracked_stracks = self.tracked_stracks
+
+    # First match active tracks by motion-compensated overlap.
     matches, u_track, u_det = ct_distance_iou_match(
         tracked_stracks, dets, self.motion_cost_limit, is_hungarian=self.opt.hungarian)
     for itracked, idet in matches:
       track = tracked_stracks[itracked]
       det =  dets[idet]
       if track.state == TrackState.Tracked:
-        track.update(det, self.frame_id)# act_tracked - act_tracked  add to  activated_starcks.
+        track.update(det, self.frame_id)
         activated_starcks.append(track)
 
     for it in u_track:#  add to lost_stracks
@@ -178,41 +159,16 @@ class Tracker(object):
       if track.state == TrackState.Lost:
         track.re_activate(det, self.frame_id, new_id=False)# act_tracked - act_tracked  add to  activated_starcks.
         refind_stracks.append(track)
-    
-      
-    """ Step 3: Third matching, deal with new tracklets from previous frame """
-    dets = [dets[i] for i in u_det]
-    dists = iou_distance(unconfirmed, dets)
-    dists = fuse_score_iou(dists, dets)
-    matches, u_unconfirmed, u_det = linear_assignment(dists, thresh=self.confirm_cost_limit)
-    for itracked, idet in matches:
-      unconfirmed[itracked].update(dets[idet], self.frame_id)
-      activated_starcks.append(unconfirmed[itracked])
-    for it in u_unconfirmed:
-      track = unconfirmed[it]
-      if track.score >= self.buffer_score and self.frame_id - track.start_frame <= 1:
-        track.mark_lost()
-        lost_stracks.append(track)
-      else:
-        track.mark_removed()
-        removed_stracks.append(track)
 
-    
-    """ Step 4: Init new stracks of current frame """
+
+    # Initialize remaining high-confidence detections.
     for inew in u_det:
       track = dets[inew]
-      if track.score < self.opt.new_thresh: # 0.65 | 0.8
+      if track.score < self.opt.new_thresh:
         continue
       track.activate(self.frame_id)
       activated_starcks.append(track)
 
-    """ Step 5: Remove Track which exceed max_age """
-    for track in self.lost_stracks:
-      # self.lost_stracks = refind + act_lost
-      if self.frame_id - track.end_frame > self.max_time_lost:
-        track.mark_removed()
-        removed_stracks.append(track)
-    # self.lost_stracks  = refind + act_lost + removed 
 
     """ Summary... """
     self.tracked_stracks = [t for t in self.tracked_stracks if t.state == TrackState.Tracked]
@@ -225,9 +181,9 @@ class Tracker(object):
     # self.tracked_stracks, self.lost_stracks = remove_duplicate_stracks(self.tracked_stracks, self.lost_stracks)
     output_stracks = [track for track in self.tracked_stracks if track.is_activated]
     self.tracks = output_stracks
-    
+
     return output_stracks
- 
+
 
 def joint_stracks(tlista, tlistb):
     exists = {}
@@ -266,6 +222,3 @@ def remove_duplicate_stracks(stracksa, stracksb):
     resa = [t for i, t in enumerate(stracksa) if not i in dupa]
     resb = [t for i, t in enumerate(stracksb) if not i in dupb]
     return resa, resb
-
-
-

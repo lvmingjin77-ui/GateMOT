@@ -39,16 +39,6 @@ def linear_assignment(cost_matrix, thresh):
     matches = np.asarray(matches)
     return matches, unmatched_a, unmatched_b
             
-def fuse_score_iou(cost_matrix, detections):
-  if cost_matrix.size == 0:
-    return cost_matrix
-  iou_sim = 1 - cost_matrix
-  det_scores = np.array([det.score for det in detections])
-  det_scores = np.expand_dims(det_scores, axis=0).repeat(cost_matrix.shape[0], axis=0)
-  fuse_sim = iou_sim * det_scores
-  fuse_cost = 1 - fuse_sim
-  return fuse_cost
-
 def embedding_distance(tracks, detections, metric='cosine'):
     """
     :param tracks: list[STrack]
@@ -112,33 +102,13 @@ def ct_distance_match(tks, dets, is_hungarian=False):
 
 
 def ct_distance_iou_match(tks, dets, thresh, is_hungarian=False):
-  pre_cts = np.array(
-    [det.ct + det.tracking_offset for det in dets], np.float32).reshape(-1, 2)
-  
-  pre_whs = np.array(
-    [[det.tlbr[2] - det.tlbr[0], det.tlbr[3]-det.tlbr[1]] for det in dets], np.float32).reshape(-1, 2)
-  
-
-  track_whs = np.array([
-    [track.tlbr[2] - track.tlbr[0], track.tlbr[3] - track.tlbr[1]] for track in tks
-    ], np.float32).reshape(-1, 2)
-
-
-  track_cts = np.array(
-    [pre_det.ct for pre_det in tks], np.float32).reshape(-1, 2) 
-   
-    
-  pre_xywh = np.concatenate([pre_cts, pre_whs], axis=1) # cx cy w h
-  trk_xywh = np.concatenate([track_cts, track_whs], axis=1) # cx cy w h
-  
-  pre_xyxy = cxcywh2xyxy(pre_xywh)
-  trk_xyxy = cxcywh2xyxy(trk_xywh)
-  if trk_xyxy.shape[0] ==0 or pre_xyxy.shape[0] ==0:
-    dist = np.array([], np.int32).reshape(trk_xyxy.shape[0], pre_xyxy.shape[0])
-  else:
-    _ious = ious(trk_xyxy, pre_xyxy)
-    dist = 1 - _ious
-    # dist = fuse_score_iou(dist, dets)
+  # Postprocessing has converted the cell offset to previous - refined center.
+  # Translate both corners equally, preserving asymmetric side offsets.
+  boxes = np.asarray([det.tlbr for det in dets], dtype=np.float32).reshape(-1, 4)
+  offsets = np.asarray([det.tracking_offset for det in dets], dtype=np.float32).reshape(-1, 2)
+  pre_xyxy = boxes + np.tile(offsets, (1, 2))
+  trk_xyxy = np.asarray([t.tlbr for t in tks], dtype=np.float32).reshape(-1, 4)
+  dist = 1 - ious(trk_xyxy, pre_xyxy)
 
   if is_hungarian:
     matches, u_track, u_det = linear_assignment(dist, thresh)
@@ -150,16 +120,6 @@ def ct_distance_iou_match(tks, dets, thresh, is_hungarian=False):
       if not (d in matches[:, 0])]
   
   return matches,  u_track,  u_det
-
-
-def cxcywh2xyxy(bbox):
-  x1 = bbox[:, 0:1] - bbox[:, 2:3]/2 # x1
-  y1 = bbox[:, 1:2] - bbox[:, 3:]/2 # y1
-  x2 =  x1 + bbox[:, 2:3] # x2
-  y2 =  y1 + bbox[:, 3:]# y2
-  xyxy = np.concatenate([x1,y1,x2,y2], axis=1)
-  return xyxy
-
 
 
 def greedy_assignment(dist):

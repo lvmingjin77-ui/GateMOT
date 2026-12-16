@@ -1,6 +1,6 @@
 # Data preparation and training
 
-Run from the repository root after [installation](../README.md#installation). The four main experiments use complete training splits and test-set inference. Temporal half-splits are optional development tools, not a prerequisite for running the main experiments.
+Run from the repository root after [installation](../README.md#installation). The five main experiments use complete training splits and test-set inference. Temporal half-splits are optional development tools, not a prerequisite for running the main experiments.
 
 ## Directory layout
 
@@ -31,6 +31,7 @@ Select one dataset and its root:
 | `bee24` | `/path/to/BEE24` | `train.json` | `test.json` | DLA-34 |
 | `mot17` | `/path/to/MOT17` | `train.json` | `test.json` | DLA-34 |
 | `mot20` | `/path/to/MOT20` | `train.json` | `test.json` | DLA-34 |
+| `dancetrack` | `/path/to/DanceTrack` | `train.json` | `test.json` | DLA-34 |
 | `sportsmot` | `/path/to/SportsMOT/dataset` | `train.json` | `test.json` | DLA-60 |
 
 Then run the shared workflow:
@@ -40,14 +41,12 @@ export DATASET=mot17 DATA_ROOT=/path/to/MOT17
 bash scripts/prepare_data.sh "$DATASET"
 ANN_NAME=train NUM_GPUS=2 bash scripts/train.sh "$DATASET"
 
-export LOAD_MODEL=exp/tracking.ctdet/${DATASET}_train_qattn_s317/model_last.pth
+export LOAD_MODEL=exp/tracking.ctdet/${DATASET}_train_tip_qattn_s317/model_last.pth
 export TRACKERS_FOLDER=results/${DATASET}_test
 SPLIT=test bash scripts/test.sh "$DATASET" --output_dir "$TRACKERS_FOLDER"
 ```
 
-Preparation defaults to `train,test` for BEE24/MOT17/MOT20 and `train,val,test` for SportsMOT. To prepare only the full training and test splits, pass `--splits train test`. Training defaults to `ANN_NAME=train`, and inference defaults to `SPLIT=test`. SportsMOT uses official train, without automatically merging val into train.
-
-These paths refer to models trained with the scripts above. For downloaded weights, use the [checkpoint guide](MODELS.md#run-the-checkpoints), which supplies their matching inference commands.
+Preparation defaults to `train,test` for BEE24/MOT17/MOT20 and `train,val,test` for SportsMOT and DanceTrack. To prepare only the full training and test splits, pass `--splits train test`. Training defaults to `ANN_NAME=train`, and inference defaults to `SPLIT=test`. SportsMOT uses official train, without automatically merging val into train.
 
 ## Training settings
 
@@ -58,17 +57,18 @@ Defaults are in [train.sh](../scripts/train.sh):
 | BEE24 | DLA-34 | 60 | 24 | 0.0002 | 40 |
 | MOT17 | DLA-34 | 70 | 16 | 0.000125 | 60 |
 | MOT20 | DLA-34 | 70 | 16 | 0.000115 | 60 |
+| DanceTrack | DLA-34 | 90 | 16 | 0.00013 | 50 |
 | SportsMOT | DLA-60 | 80 | 20 | 0.00012 | 45 |
 
-MOT20 uses a global batch of 16. `NUM_GPUS` defaults to 1. `GLOBAL_BATCH` must be a positive multiple of it. Batch size changes can affect optimization. Additional flags can follow the dataset argument.
+The reported experiments used two NVIDIA V100 GPUs. The examples set `NUM_GPUS=2`. MOT20 uses a global batch of 16, or 8 per GPU in this configuration. `GLOBAL_BATCH` must be a positive multiple of the number of training processes. Batch size changes can affect optimization. Additional flags can follow the dataset argument.
 
-Experiment names default to `<dataset>_<training split>_qattn_s<seed>`, with seed 317. Set `EXP_ID` to name a separate run. Checkpoints and `run_config.json` are saved under `exp/tracking.ctdet/<experiment>/`. Numbered checkpoints are saved every five epochs and at the final epoch, alongside `model_last.pth`.
+Experiment names default to `<dataset>_<training split>_tip_qattn_s<seed>`, with seed 317. Set `EXP_ID` to name a separate run. Checkpoints and `run_config.json` are saved under `exp/tracking.ctdet/<experiment>/`. Numbered checkpoints are saved every five epochs and at the final epoch, alongside `model_last.pth`.
 
 Resume the same experiment with:
 
 ```bash
 DATA_ROOT=/path/to/MOT17 ANN_NAME=train NUM_GPUS=2 bash scripts/train.sh mot17 \
-  --resume --load_model exp/tracking.ctdet/mot17_train_qattn_s317/model_last.pth
+  --resume --load_model exp/tracking.ctdet/mot17_train_tip_qattn_s317/model_last.pth
 ```
 
 Resume restores model and optimizer state. [Implementation details](IMPLEMENTATION.md) describe losses, augmentation, and association.
@@ -85,7 +85,7 @@ bash scripts/prepare_data.sh "$DATASET" --splits halftrain halfval
 ANN_NAME=halftrain NUM_GPUS=2 bash scripts/train.sh "$DATASET"
 
 export SPLIT=halfval
-export LOAD_MODEL=exp/tracking.ctdet/${DATASET}_halftrain_qattn_s317/model_last.pth
+export LOAD_MODEL=exp/tracking.ctdet/${DATASET}_halftrain_tip_qattn_s317/model_last.pth
 export TRACKERS_FOLDER=results/${DATASET}_halfval
 bash scripts/test.sh "$DATASET" --output_dir "$TRACKERS_FOLDER"
 bash scripts/eval_hota.sh
@@ -101,7 +101,7 @@ bash scripts/prepare_data.sh "$DATASET" --splits train val
 ANN_NAME=train NUM_GPUS=2 bash scripts/train.sh "$DATASET"
 
 export SPLIT=val
-export LOAD_MODEL=exp/tracking.ctdet/sportsmot_train_qattn_s317/model_70.pth
+export LOAD_MODEL=exp/tracking.ctdet/sportsmot_train_tip_qattn_s317/model_last.pth
 export TRACKERS_FOLDER=results/sportsmot_val
 bash scripts/test.sh "$DATASET" --output_dir "$TRACKERS_FOLDER"
 bash scripts/eval_hota.sh

@@ -13,7 +13,6 @@ class CustomDataset(GenericDataset):
   max_objs = 0
   cat_ids = {1: 1}
   def __init__(self, opt, split):
-    self.max_objs = opt.K
     img_dir = opt.custom_dataset_img_path
     ann_path = opt.custom_dataset_ann_path
     self.num_categories = opt.num_classes
@@ -23,6 +22,8 @@ class CustomDataset(GenericDataset):
     # load image list and coco
     super().__init__(opt, split, ann_path, img_dir)
 
+    # Keep one collatable target size across frames, independent of top-K decoding.
+    self.max_objs = max(1, max(map(len, self.coco.imgToAnns.values()), default=0))
     self.num_samples = len(self.images)
     if opt.local_rank in [-1,0]:
       lg.info('Loaded Custom dataset {} samples'.format(self.num_samples))

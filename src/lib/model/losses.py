@@ -225,15 +225,18 @@ class ReidLoss(nn.Module):
     return reidloss
 
 class SIoU(nn.Module):
-  def __init__(self, ):
-    super().__init__()
-  
   def forward(self, pred, target):
     # """pred: N X 4   target: N X 4  -- x y x y"""
     assert pred.shape[0] == target.shape[0]
-    iou, en=self.iou_(pred, target)
-    bbox_loss = 1 - iou + ( self.dist_loss(pred, target)*en + self.shape_loss(pred, target)*en ) / 2 
-    return bbox_loss
+    # Early side-offset predictions can invert a box. Keep its L1 supervision
+    # and evaluate geometry on nonnegative extents in single precision.
+    pred = pred.float()
+    target = target.float()
+    pred = torch.cat((pred[:, :2], torch.maximum(pred[:, :2], pred[:, 2:])), dim=1)
+    iou, _ = self.iou_(pred, target)
+    distance = self.dist_loss(pred, target)
+    shape = self.shape_loss(pred, target)
+    return 1 - iou + 0.5 * (distance + shape)
 
   def get_angle(self, pred, target):
     pred_ct = (pred[:,0] + pred[:, 2]) / 2 , (pred[:,1] + pred[:, 3]) / 2

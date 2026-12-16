@@ -82,7 +82,7 @@ Our latest manuscript reports the following test results. We trained one model p
 | 🐝 BEE24 | DLA-34 | **48.4** | 67.8 | 64.5 | 44.7 | — | 1,058 |
 | 🚶 MOT17 | DLA-34 | **66.8** | 80.8 | 82.7 | 68.4 | 65.6 | — |
 | 👥 MOT20 | DLA-34 | **66.7** | 77.8 | 82.7 | 69.3 | 64.4 | — |
-| 🏀 SportsMOT | DLA-60 | **87.0** | 98.1 | 94.4 | 84.0 | 90.2 | — |
+| 🏀 SportsMOT | DLA-60 | **87.0** | 98.1 | 93.4 | 84.0 | 90.2 | — |
 | 💃 DanceTrack | DLA-34 | **69.7** | 91.8 | 74.4 | 59.1 | 82.2 | — |
 
 The `IDs` column counts identity switches. A dash marks a metric we did not report for that dataset.

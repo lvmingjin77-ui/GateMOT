@@ -1,6 +1,6 @@
 # Implementation
 
-Implementation details for the DLA models and the defaults in `scripts/train.sh` and `scripts/test.sh`.
+Implementation details for the DLA models and the [per-dataset scripts](DATA_AND_TRAINING.md#main-experiments).
 
 The scripts use the manuscript settings for GateMOT. This package has not been benchmarked against those runs.
 
@@ -70,7 +70,7 @@ The annotation manifest is the source of truth for frame membership. Frames with
 
 ## Experiment configuration
 
-Use the dataset argument to `scripts/train.sh` and `scripts/test.sh` to select the encoder, thresholds and training schedule. Training records the resolved options in `run_config.json`.
+Each dataset has its own training and testing scripts, such as [train_dance.sh](../scripts/train_dance.sh) and [test_dance.sh](../scripts/test_dance.sh). [decoder_args.sh](../scripts/decoder_args.sh) supplies shared decoder options and dataset-specific association costs and warmup epochs. Training records the resolved options in `run_config.json`.
 
 ## Frozen-head analysis (Supplementary Table XIX)
 

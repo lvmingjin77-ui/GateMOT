@@ -155,9 +155,17 @@ Run `python tests/test_tip.py -v` to check the prediction heads, loss and tracke
 
 ### Data preparation, training, tracking and evaluation
 
-All five datasets use the same [preparation](scripts/prepare_data.sh), [training](scripts/train.sh), [tracking](scripts/test.sh) and [evaluation](scripts/eval_hota.sh) scripts. The dataset name selects the settings. See [directory layout](docs/DATA_AND_TRAINING.md#directory-layout) and [DLA setup](pretrain/README.md) before training.
+Each dataset has a training script and a test script. Open either file to see its settings. The test scripts default to `SPLIT=test`.
 
-Choose a dataset below. Replace the example path and run the commands from the repository root.
+| Dataset | Train | Test | Validation split |
+|:---|:---|:---|:---|
+| BEE24 | [`train_bee.sh`](scripts/train_bee.sh) | [`test_bee.sh`](scripts/test_bee.sh) | `halfval` |
+| MOT17 | [`train_mot17.sh`](scripts/train_mot17.sh) | [`test_mot17.sh`](scripts/test_mot17.sh) | `halfval` |
+| MOT20 | [`train_mot20.sh`](scripts/train_mot20.sh) | [`test_mot20.sh`](scripts/test_mot20.sh) | `halfval` |
+| DanceTrack | [`train_dance.sh`](scripts/train_dance.sh) | [`test_dance.sh`](scripts/test_dance.sh) | `val` |
+| SportsMOT | [`train_sports.sh`](scripts/train_sports.sh) | [`test_sports.sh`](scripts/test_sports.sh) | `val` |
+
+Check the [directory layout](docs/DATA_AND_TRAINING.md#directory-layout) and [DLA setup](pretrain/README.md) first. Choose a dataset below, replace the example path and run the commands from the repository root.
 
 <details>
 <summary><b>🐝 BEE24 · DLA-34</b></summary>
@@ -167,7 +175,11 @@ For local development, you can also use the [temporal half-split](docs/DATA_AND_
 ```bash
 export DATASET=bee24 DATA_ROOT=/path/to/BEE24
 bash scripts/prepare_data.sh bee24 --splits train test
-NUM_GPUS=2 bash scripts/train.sh bee24
+NUM_GPUS=2 bash scripts/train_bee.sh
+
+export LOAD_MODEL=exp/tracking.ctdet/bee24_train_tip_qattn_s317/model_last.pth
+export SPLIT=test TRACKERS_FOLDER=results/bee24_test
+bash scripts/test_bee.sh --output_dir "$TRACKERS_FOLDER"
 ```
 
 </details>
@@ -180,7 +192,11 @@ The converter reads the `*-FRCNN` folders once and skips duplicate copies of the
 ```bash
 export DATASET=mot17 DATA_ROOT=/path/to/MOT17
 bash scripts/prepare_data.sh mot17 --splits train test
-NUM_GPUS=2 bash scripts/train.sh mot17
+NUM_GPUS=2 bash scripts/train_mot17.sh
+
+export LOAD_MODEL=exp/tracking.ctdet/mot17_train_tip_qattn_s317/model_last.pth
+export SPLIT=test TRACKERS_FOLDER=results/mot17_test
+bash scripts/test_mot17.sh --output_dir "$TRACKERS_FOLDER"
 ```
 
 </details>
@@ -193,7 +209,11 @@ The default global batch size is 16, or eight images per GPU with this command.
 ```bash
 export DATASET=mot20 DATA_ROOT=/path/to/MOT20
 bash scripts/prepare_data.sh mot20 --splits train test
-NUM_GPUS=2 bash scripts/train.sh mot20
+NUM_GPUS=2 bash scripts/train_mot20.sh
+
+export LOAD_MODEL=exp/tracking.ctdet/mot20_train_tip_qattn_s317/model_last.pth
+export SPLIT=test TRACKERS_FOLDER=results/mot20_test
+bash scripts/test_mot20.sh --output_dir "$TRACKERS_FOLDER"
 ```
 
 </details>
@@ -206,7 +226,11 @@ Point `DATA_ROOT` to the `dataset/` folder. Training uses the official training 
 ```bash
 export DATASET=sportsmot DATA_ROOT=/path/to/SportsMOT/dataset
 bash scripts/prepare_data.sh sportsmot --splits train val test
-NUM_GPUS=2 bash scripts/train.sh sportsmot
+NUM_GPUS=2 bash scripts/train_sports.sh
+
+export LOAD_MODEL=exp/tracking.ctdet/sportsmot_train_tip_qattn_s317/model_last.pth
+export SPLIT=test TRACKERS_FOLDER=results/sportsmot_test
+bash scripts/test_sports.sh --output_dir "$TRACKERS_FOLDER"
 ```
 
 </details>
@@ -219,40 +243,35 @@ Use the official `train/`, `val/` and `test/` directories. To work with just the
 ```bash
 export DATASET=dancetrack DATA_ROOT=/path/to/DanceTrack
 bash scripts/prepare_data.sh dancetrack --splits train val test
-NUM_GPUS=2 bash scripts/train.sh dancetrack
+NUM_GPUS=2 bash scripts/train_dance.sh
+
+export LOAD_MODEL=exp/tracking.ctdet/dancetrack_train_tip_qattn_s317/model_last.pth
+export SPLIT=test TRACKERS_FOLDER=results/dancetrack_test
+bash scripts/test_dance.sh --output_dir "$TRACKERS_FOLDER"
 ```
 
 </details>
 
-#### Track and evaluate
+#### Local evaluation
 
-Keep `DATASET` and `DATA_ROOT` from the block you ran. First, run the [two export commands after training](docs/DATA_AND_TRAINING.md#main-experiments) in the same shell to select your run. Then track the test split.
-
-```bash
-export SPLIT=test
-export TRACKERS_FOLDER="results/${DATASET}_${SPLIT}"
-bash scripts/test.sh "$DATASET" --output_dir "$TRACKERS_FOLDER"
-```
-
-For **DanceTrack** and **SportsMOT**, use the official validation split for local scoring. With TrackEval installed, run these commands after selecting your training run.
+For a labeled split, use [TrackEval](scripts/eval_hota.sh) with the same `DATASET`, `DATA_ROOT`, `SPLIT` and `TRACKERS_FOLDER` as the tracking run. For example, after training on DanceTrack, keep the dataset and model paths above and run the following commands in the same shell.
 
 ```bash
-export SPLIT=val
-export TRACKERS_FOLDER="results/${DATASET}_${SPLIT}"
-bash scripts/test.sh "$DATASET" --output_dir "$TRACKERS_FOLDER"
+export SPLIT=val TRACKERS_FOLDER=results/dancetrack_val
+bash scripts/test_dance.sh --output_dir "$TRACKERS_FOLDER"
 bash scripts/eval_hota.sh
 ```
 
-For any other split with ground truth, run `bash scripts/eval_hota.sh` after tracking with the same environment. Use a fresh output directory for each run.
+Use a fresh results directory for each run. [Validation instructions](docs/DATA_AND_TRAINING.md#optional-validation) cover the official validation sets and temporal half-splits.
 
 <a id="faq"></a>
 
 ## 🙋 FAQ
 
 <details>
-<summary><b>Where is the DanceTrack shell script?</b></summary>
+<summary><b>Can I still pass a dataset name to the shared scripts?</b></summary>
 
-Pass `dancetrack` to the shared scripts. [Data preparation](scripts/prepare_data.sh) calls [the DanceTrack converter](src/tools/dancetrack_to_coco.py). [Training](scripts/train.sh) selects DLA-34, 90 epochs and a global batch of 16. [Tracking](scripts/test.sh) supports both `SPLIT=val` and `SPLIT=test`.
+Yes. `bash scripts/train.sh dancetrack` runs [train_dance.sh](scripts/train_dance.sh), and `bash scripts/test.sh dancetrack` runs [test_dance.sh](scripts/test_dance.sh). Both forms accept the same environment variables and command-line options.
 
 </details>
 

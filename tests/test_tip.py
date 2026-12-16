@@ -21,22 +21,43 @@ from lib.utils.image import tip_geometry, get_affine_transform
 from tools.mot_format import convert
 
 
-def config(script, dataset, *extra):
+def launcher_args(script, *args, **overrides):
     # Capture the exact arguments the shell would pass to Python without launching
     # distributed workers or reading an actual checkpoint.
     env = dict(os.environ, DATA_ROOT='/tmp/no-dataset', LOAD_MODEL='unused',
                USE_QATTN='1', SPLIT='test', ANN_NAME='train',
                GLOBAL_BATCH='', NUM_EPOCHS='', FUSE='0')
+    env.update(overrides)
     command = 'python() { printf "%s\\0" "$@"; }; source "$@"'
-    raw = subprocess.check_output(['bash', '-c', command, 'scripts/' + script + '.sh',
-                                   'scripts/' + script + '.sh', dataset, *extra],
-                                  env=env, cwd=ROOT).decode().split('\0')[:-1]
+    path = 'scripts/' + script + '.sh'
+    return subprocess.check_output(['bash', '-c', command, path, path, *args],
+                                   env=env, cwd=ROOT).decode().split('\0')[:-1]
+
+
+def config(script, dataset, *extra):
+    raw = launcher_args(script, dataset, *extra)
     args = raw[raw.index('src/' + ('main' if script == 'train' else 'test') + '.py') + 1:]
     parser = opts()
     return parser.update_res_info_and_set_heads(parser.parse(args))
 
 
 class TipTests(unittest.TestCase):
+    def test_dataset_launchers(self):
+        names = {'bee24': 'bee', 'mot17': 'mot17', 'mot20': 'mot20',
+                 'dancetrack': 'dance', 'sportsmot': 'sports'}
+        for dataset, suffix in names.items():
+            split = 'val' if dataset in ('dancetrack', 'sportsmot') else 'halfval'
+            for mode in ('train', 'test'):
+                with self.subTest(dataset=dataset, mode=mode):
+                    env = dict(DATA_ROOT='/tmp/data root', SPLIT=split, FUSE='1')
+                    extra = ['--exp_id', 'run 1'] if mode == 'train' else ['--output_dir', 'run 1']
+                    direct = launcher_args(f'{mode}_{suffix}', *extra, **env)
+                    self.assertEqual(direct, launcher_args(mode, dataset, *extra, **env))
+                    self.assertEqual(direct[-2:], extra)
+                    if mode == 'test':
+                        self.assertIn('--fuse', direct)
+                        self.assertIn(f'/tmp/data root/annotations/{split}.json', direct)
+
     def test_dataset_defaults(self):
         # epochs, batch size, key cap, warmup, IoU, appearance, minimum new score
         expected = dict(bee24=(60,24,200,2,.2,.5,.4), mot17=(70,16,256,3,.3,.6,.4),

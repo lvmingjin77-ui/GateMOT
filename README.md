@@ -14,6 +14,7 @@ Mingjin Lv<sup>1</sup>, Zelin Liu<sup>1</sup>, Feifei Shao<sup>2</sup>, Yi-Ping 
 <a href="#results">Results</a> ·
 <a href="#quick-start">Quick start</a> ·
 <a href="#datasets">Run by dataset</a> ·
+<a href="#evaluation">Evaluation</a> ·
 <a href="#faq">FAQ</a> ·
 <a href="#documentation">Docs</a>
 
@@ -118,17 +119,17 @@ python -m pip install numpy==1.24.4 Cython==3.1.3 setuptools wheel
 python -m pip install --no-build-isolation -r requirements.txt
 ```
 
-<details>
-<summary><strong>📏 Set up TrackEval for local scoring</strong></summary>
+<a id="trackeval-setup"></a>
+
+#### TrackEval for local scoring (optional)
 
 ```bash
+python -m pip install tabulate==0.9.0
 git clone https://github.com/JonathonLuiten/TrackEval.git third_party/TrackEval
 git -C third_party/TrackEval checkout 12c8791b303e0a0b50f753af204249e622d0281a
 ```
 
-Local scoring requires ground truth for the chosen split. For hidden test labels, submit the tracking results to the benchmark's evaluation server.
-
-</details>
+You can skip this step if you only need to generate tracks.
 
 <details>
 <summary><b>🧪 Try Q-Attention on the CPU without a dataset</b></summary>
@@ -153,116 +154,184 @@ Run `python tests/test_tip.py -v` to check the prediction heads, loss and tracke
 
 <a id="datasets"></a>
 
-### Data preparation, training, tracking and evaluation
+## 🗂️ Prepare the data
 
-Each dataset has a training script and a test script. Open either file to see its settings. The test scripts default to `SPLIT=test`.
+Click a dataset name to get the data, or use **Commands** to jump to its scripts and examples.
 
-| Dataset | Train | Test | Validation split |
-|:---|:---|:---|:---|
-| BEE24 | [`train_bee.sh`](scripts/train_bee.sh) | [`test_bee.sh`](scripts/test_bee.sh) | `halfval` |
-| MOT17 | [`train_mot17.sh`](scripts/train_mot17.sh) | [`test_mot17.sh`](scripts/test_mot17.sh) | `halfval` |
-| MOT20 | [`train_mot20.sh`](scripts/train_mot20.sh) | [`test_mot20.sh`](scripts/test_mot20.sh) | `halfval` |
-| DanceTrack | [`train_dance.sh`](scripts/train_dance.sh) | [`test_dance.sh`](scripts/test_dance.sh) | `val` |
-| SportsMOT | [`train_sports.sh`](scripts/train_sports.sh) | [`test_sports.sh`](scripts/test_sports.sh) | `val` |
+| Dataset | Commands | Training script | Test script | Local validation |
+|:---|:---|:---|:---|:---|
+| [BEE24](https://holmescao.github.io/datasets/BEE24) | [Run BEE24](#run-bee24) | [`train_bee.sh`](scripts/train_bee.sh) | [`test_bee.sh`](scripts/test_bee.sh) | [Temporal split](#temporal-split) |
+| [MOT17](https://motchallenge.net/data/MOT17/) | [Run MOT17](#run-mot17) | [`train_mot17.sh`](scripts/train_mot17.sh) | [`test_mot17.sh`](scripts/test_mot17.sh) | [Temporal split](#temporal-split) |
+| [MOT20](https://motchallenge.net/data/MOT20/) | [Run MOT20](#run-mot20) | [`train_mot20.sh`](scripts/train_mot20.sh) | [`test_mot20.sh`](scripts/test_mot20.sh) | [Temporal split](#temporal-split) |
+| [SportsMOT](https://github.com/MCG-NJU/SportsMOT) | [Run SportsMOT](#run-sportsmot) | [`train_sports.sh`](scripts/train_sports.sh) | [`test_sports.sh`](scripts/test_sports.sh) | [Official split](#official-split) |
+| [DanceTrack](https://github.com/DanceTrack/DanceTrack) | [Run DanceTrack](#run-dancetrack) | [`train_dance.sh`](scripts/train_dance.sh) | [`test_dance.sh`](scripts/test_dance.sh) | [Official split](#official-split) |
 
-Check the [directory layout](docs/DATA_AND_TRAINING.md#directory-layout) and [DLA setup](pretrain/README.md) first. Choose a dataset below, replace the example path and run the commands from the repository root.
+Set `DATA_ROOT` to the absolute path of the folder containing the splits. Each sequence needs numbered `.jpg` frames in `img1/`. For labeled splits, keep the original comma-separated MOT annotations in `gt/gt.txt`.
 
-<details>
-<summary><b>🐝 BEE24 · DLA-34</b></summary>
+```text
+$DATA_ROOT/
+├── train/<sequence>/
+│   ├── img1/000001.jpg
+│   └── gt/gt.txt
+├── val/<sequence>/...                 # SportsMOT and DanceTrack
+├── test/<sequence>/img1/000001.jpg
+└── annotations/                       # created by prepare_data.sh
+    ├── train.json
+    └── test.json
+```
 
-For local development, you can also use the [temporal half-split](docs/DATA_AND_TRAINING.md#optional-validation).
+Each example runs [`prepare_data.sh`](scripts/prepare_data.sh). It writes one JSON index per split under `annotations/` and leaves the images and labels in place. For details on label fields and sequence filtering, see the [data format guide](docs/DATA_AND_TRAINING.md#directory-layout).
+
+**Check the conversion counts.** Every split should have images. Training should also have annotations and identities. The converter skips test labels, so `0 annotations` is expected.
+
+## 🏃 Train and test
+
+From the repository root, run the block for your dataset in one shell. Replace `/path/to/` with your local path. Each example trains on the full `train/` split and tracks `test/`. On one GPU, set `NUM_GPUS=1` and adjust [the global batch size](docs/DATA_AND_TRAINING.md#training-settings) if needed.
+
+**Before training**, put the [DLA ImageNet initialization](pretrain/README.md) in `pretrain/`. Use `dla60-24839fc4.pth` for SportsMOT and `dla34-ba72cf86.pth` for the other four datasets.
+
+<a id="run-bee24"></a>
+
+### 🐝 BEE24 · DLA-34
+
+Use `bee24` for conversion and the `bee` scripts for training and testing. Keep the original sequence names so the result files match the annotations.
 
 ```bash
-export DATASET=bee24 DATA_ROOT=/path/to/BEE24
+# Prepare
+export DATASET=bee24 DATA_ROOT="/path/to/BEE24"
 bash scripts/prepare_data.sh bee24 --splits train test
-NUM_GPUS=2 bash scripts/train_bee.sh
 
+# Train
+ANN_NAME=train NUM_GPUS=2 bash scripts/train_bee.sh
+
+# Test
 export LOAD_MODEL=exp/tracking.ctdet/bee24_train_tip_qattn_s317/model_last.pth
 export SPLIT=test TRACKERS_FOLDER=results/bee24_test
 bash scripts/test_bee.sh --output_dir "$TRACKERS_FOLDER"
 ```
 
-</details>
+<a id="run-mot17"></a>
 
-<details>
-<summary><b>🚶 MOT17 · DLA-34</b></summary>
+### 🚶 MOT17 · DLA-34
 
-The converter reads the `*-FRCNN` folders once and skips duplicate copies of the same videos.
+Keep the `*-FRCNN` folders in both splits. The converter skips the duplicate `DPM` and `SDP` videos. GateMOT predicts its own detections and ignores `det.txt`.
 
 ```bash
-export DATASET=mot17 DATA_ROOT=/path/to/MOT17
+# Prepare
+export DATASET=mot17 DATA_ROOT="/path/to/MOT17"
 bash scripts/prepare_data.sh mot17 --splits train test
-NUM_GPUS=2 bash scripts/train_mot17.sh
 
+# Train
+ANN_NAME=train NUM_GPUS=2 bash scripts/train_mot17.sh
+
+# Test
 export LOAD_MODEL=exp/tracking.ctdet/mot17_train_tip_qattn_s317/model_last.pth
 export SPLIT=test TRACKERS_FOLDER=results/mot17_test
 bash scripts/test_mot17.sh --output_dir "$TRACKERS_FOLDER"
 ```
 
-</details>
+<a id="run-mot20"></a>
 
-<details>
-<summary><b>👥 MOT20 · DLA-34</b></summary>
+### 👥 MOT20 · DLA-34
 
-The default global batch size is 16, or eight images per GPU with this command.
+Keep the original sequence names, such as `MOT20-01`. For both MOT17 and MOT20, conversion keeps marked pedestrian boxes for training.
 
 ```bash
-export DATASET=mot20 DATA_ROOT=/path/to/MOT20
+# Prepare
+export DATASET=mot20 DATA_ROOT="/path/to/MOT20"
 bash scripts/prepare_data.sh mot20 --splits train test
-NUM_GPUS=2 bash scripts/train_mot20.sh
 
+# Train
+ANN_NAME=train NUM_GPUS=2 bash scripts/train_mot20.sh
+
+# Test
 export LOAD_MODEL=exp/tracking.ctdet/mot20_train_tip_qattn_s317/model_last.pth
 export SPLIT=test TRACKERS_FOLDER=results/mot20_test
 bash scripts/test_mot20.sh --output_dir "$TRACKERS_FOLDER"
 ```
 
-</details>
+<a id="run-sportsmot"></a>
 
-<details>
-<summary><b>🏀 SportsMOT · DLA-60</b></summary>
+### 🏀 SportsMOT · DLA-60
 
-Point `DATA_ROOT` to the `dataset/` folder. Training uses the official training split and keeps validation separate.
+Point `DATA_ROOT` at the inner `dataset/` folder. SportsMOT uses DLA-60 and trains on `train/` only. Keep `val/` separate for local scoring.
 
 ```bash
-export DATASET=sportsmot DATA_ROOT=/path/to/SportsMOT/dataset
-bash scripts/prepare_data.sh sportsmot --splits train val test
-NUM_GPUS=2 bash scripts/train_sports.sh
+# Prepare
+export DATASET=sportsmot DATA_ROOT="/path/to/SportsMOT/dataset"
+bash scripts/prepare_data.sh sportsmot --splits train test
 
+# Train
+ANN_NAME=train NUM_GPUS=2 bash scripts/train_sports.sh
+
+# Test
 export LOAD_MODEL=exp/tracking.ctdet/sportsmot_train_tip_qattn_s317/model_last.pth
 export SPLIT=test TRACKERS_FOLDER=results/sportsmot_test
 bash scripts/test_sports.sh --output_dir "$TRACKERS_FOLDER"
 ```
 
-</details>
+<a id="run-dancetrack"></a>
 
-<details>
-<summary><b>💃 DanceTrack · DLA-34</b></summary>
+### 💃 DanceTrack · DLA-34
 
-Use the official `train/`, `val/` and `test/` directories. To work with just the labeled splits, pass `--splits train val`.
+Keep the eight-digit frame names, such as `train/dancetrack0001/img1/00000001.jpg`. Use the official `val/` split for local scoring.
 
 ```bash
-export DATASET=dancetrack DATA_ROOT=/path/to/DanceTrack
-bash scripts/prepare_data.sh dancetrack --splits train val test
-NUM_GPUS=2 bash scripts/train_dance.sh
+# Prepare
+export DATASET=dancetrack DATA_ROOT="/path/to/DanceTrack"
+bash scripts/prepare_data.sh dancetrack --splits train test
 
+# Train
+ANN_NAME=train NUM_GPUS=2 bash scripts/train_dance.sh
+
+# Test
 export LOAD_MODEL=exp/tracking.ctdet/dancetrack_train_tip_qattn_s317/model_last.pth
 export SPLIT=test TRACKERS_FOLDER=results/dancetrack_test
 bash scripts/test_dance.sh --output_dir "$TRACKERS_FOLDER"
 ```
 
-</details>
+### Where to find your results
 
-#### Local evaluation
+Training writes `model_last.pth` and `run_config.json` under `exp/tracking.ctdet/<experiment>/`. The paths above assume the default seed of 317 and Q-Attention. If you change the experiment name, use the matching path for `LOAD_MODEL`.
 
-For a labeled split, use [TrackEval](scripts/eval_hota.sh) with the same `DATASET`, `DATA_ROOT`, `SPLIT` and `TRACKERS_FOLDER` as the tracking run. For example, after training on DanceTrack, keep the dataset and model paths above and run the following commands in the same shell.
+Testing writes one `<sequence>.txt` file per video and an `evaluation_config.json` file in `$TRACKERS_FOLDER`. To repeat a run, choose a fresh output folder. To test an existing run, prepare the test split and set `LOAD_MODEL` to your trained model before running the test command.
+
+<a id="evaluation"></a>
+
+## 📏 Local evaluation
+
+[Install TrackEval](#trackeval-setup) once to compute HOTA, MOTA and IDF1. Local scoring needs ground truth for every sequence. For a hidden test split, the test command produces tracks only. Use the validation protocol below for local comparisons.
+
+<a id="temporal-split"></a>
+
+### BEE24, MOT17 and MOT20
+
+Set `DATASET` and `DATA_ROOT` using the first line of the matching example. This protocol only needs `train/`. Train a separate model on the first half of each video and evaluate it on the second half. A model trained on all frames has already seen the validation data.
 
 ```bash
-export SPLIT=val TRACKERS_FOLDER=results/dancetrack_val
-bash scripts/test_dance.sh --output_dir "$TRACKERS_FOLDER"
+bash scripts/prepare_data.sh "$DATASET" --splits halftrain halfval
+ANN_NAME=halftrain NUM_GPUS=2 bash scripts/train.sh "$DATASET"
+
+export LOAD_MODEL="exp/tracking.ctdet/${DATASET}_halftrain_tip_qattn_s317/model_last.pth"
+export SPLIT=halfval TRACKERS_FOLDER="results/${DATASET}_halfval"
+bash scripts/test.sh "$DATASET" --output_dir "$TRACKERS_FOLDER"
 bash scripts/eval_hota.sh
 ```
 
-Use a fresh results directory for each run. [Validation instructions](docs/DATA_AND_TRAINING.md#optional-validation) cover the official validation sets and temporal half-splits.
+<a id="official-split"></a>
+
+### SportsMOT and DanceTrack
+
+Use the model trained on `train/` above. Keep `DATASET`, `DATA_ROOT` and `LOAD_MODEL` set for the same dataset. If you only have labeled data, prepare `--splits train` above and skip test inference. The next command prepares `val/`.
+
+```bash
+bash scripts/prepare_data.sh "$DATASET" --splits val
+export SPLIT=val TRACKERS_FOLDER="results/${DATASET}_val"
+bash scripts/test.sh "$DATASET" --output_dir "$TRACKERS_FOLDER"
+bash scripts/eval_hota.sh
+```
+
+TrackEval writes metrics to `${TRACKERS_FOLDER}_eval_${SPLIT}/trackers/`. If you have test labels, you can also run `bash scripts/eval_hota.sh` immediately after the test command with the same environment. See the [evaluation guide](docs/DATA_AND_TRAINING.md#evaluation) for details.
 
 <a id="faq"></a>
 

@@ -216,7 +216,6 @@ class GenericDataset(data.Dataset):
 
   def _get_pre_dets(self, anns, trans_input, trans_output):
     hm_h, hm_w = self.opt.input_h, self.opt.input_w
-    down_ratio = self.opt.down_ratio# 4
     trans = trans_input
     reutrn_hm = self.opt.pre_hm
     pre_hm = np.zeros((1, hm_h, hm_w), dtype=np.float32) if reutrn_hm else None
@@ -252,9 +251,12 @@ class GenericDataset(data.Dataset):
         conf = 1 if np.random.random() > self.opt.lost_disturb else 0
 
         ct_int = ct.astype(np.int32)
-        # TIP perturbs the heatmap only. Motion targets use the annotated center.
-        pre_cts.append(ct0 / down_ratio)
-        track_ids.append(ann['track_id'] if 'track_id' in ann else -1)
+        # Clip both frames on the same grid for motion supervision.
+        # Heatmap rendering and jitter stay in input coordinates.
+        output_box, _ = self._get_bbox_output(ann['bbox'], trans_output)
+        if output_box[2] > output_box[0] and output_box[3] > output_box[1]:
+          pre_cts.append((output_box[:2] + output_box[2:]) * 0.5)
+          track_ids.append(ann.get('track_id', -1))
         if reutrn_hm:
           draw_umich_gaussian(pre_hm[0], ct_int, radius, k=conf)
 

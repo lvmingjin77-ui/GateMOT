@@ -16,6 +16,7 @@ import _init_paths
 from lib.opts import opts
 from lib.model.model import create_model
 from lib.dataset.datasets.custom_dataset import CustomDataset
+from lib.dataset.generic_dataset import GenericDataset
 from lib.utils.image import tip_geometry, get_affine_transform
 from tools.mot_format import convert
 
@@ -127,6 +128,32 @@ class TipTests(unittest.TestCase):
             for head, width in opt.heads.items():
                 self.assertEqual(tuple(maps[head].shape),(1,width,16,24))
 
+    def test_motion_targets_at_image_edges(self):
+        opt = config('train', 'mot17', '--input_w', '1088', '--input_h', '608')
+        opt.hm_disturb = opt.lost_disturb = opt.fp_disturb = 0.
+        dataset = GenericDataset(opt, 'train')
+        dataset.cat_ids, dataset.max_objs = {1: 1}, 1
+        self.addCleanup(np.random.set_state, np.random.get_state())
+        identity = np.eye(2, 3, dtype=np.float32)
+        output = identity / opt.down_ratio
+        for x, y in [(100, 100), (1060, 100), (100, 580), (1060, 580)]:
+            with self.subTest(x=x, y=y):
+                ann = dict(category_id=1, track_id=1, bbox=[x, y, 28, 28])
+                _, centers, ids = dataset._get_pre_dets([ann], identity, output)
+                box, amodal = dataset._get_bbox_output(ann['bbox'], output)
+                targets = {}
+                dataset._init_ret(targets)
+                dataset._add_instance(targets, 0, 1, box, amodal, ann, centers, ids)
+                self.assertTrue(targets['tracking_mask'][0].all())
+                # Both offsets start at the integer cell for a stationary object.
+                np.testing.assert_allclose(targets['tracking'][0], targets['reg'][0])
+
+        # A box can still cover input pixels after collapsing on the output grid.
+        tiny = dict(category_id=1, track_id=2, bbox=[1084, 604, 4, 4])
+        hm, centers, ids = dataset._get_pre_dets([tiny], identity, output)
+        self.assertEqual((centers, ids), ([], []))
+        self.assertEqual(hm.max(), 1.)
+
     def test_two_frames(self):
         from lib.trainer import GenericLoss
         with TemporaryDirectory() as root:
@@ -150,7 +177,7 @@ class TipTests(unittest.TestCase):
             identity = np.eye(2, 3, dtype=np.float32)
             opt.lost_disturb, opt.fp_disturb = 1., 1.
             annotations = [dict(category_id=1, track_id=1, bbox=[16, 20, 12, 24])]
-            hm, centers, ids = dataset._get_pre_dets(annotations, identity, identity)
+            hm, centers, ids = dataset._get_pre_dets(annotations, identity, identity / opt.down_ratio)
             self.assertEqual(ids, [1])
             self.assertTrue(np.allclose(centers[0], [5.5, 8.]))
             self.assertGreater(hm.max(), 0.)
